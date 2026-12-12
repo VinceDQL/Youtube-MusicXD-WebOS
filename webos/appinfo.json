@@ -1,0 +1,40 @@
+{
+  "id": "com.yourdomain.youtubemusicxd",
+  "version": "1.0.0",
+  "vendor": "Your Name",
+  "type": "web",
+  "main": "index.html",
+  "title": "YouTube Music XD",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "uiRevision": 2,
+  "resolution": "1920x1080",
+  "requiredPermissions": [
+    "internet",
+    "mediaServer",
+    "mediaRecording",
+    "storage",
+    "systemService"
+  ],
+  "splashBackground": "#0b0b0f",
+  "splashIcon": "icon.png",
+  "transparent": false,
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": false,
+  "inAppPurchase": false,
+  "trustLevel": "default",
+  "accessibility": {
+    "supportsAudioGuidance": true,
+    "supportsScreenReader": true
+  },
+  "localization": {
+    "en-US": {
+      "title": "YouTube Music XD"
+    }
+  },
+  "supportedLanguages": ["en-US"],
+  "minimumWebOSVersion": "24.0.0",
+  "appDescription": "YouTube Music XD - Native webOS TV app with ByTune-style UI. Stream YouTube Music, play local files, synced lyrics, and more - all without ads or subscription.",
+  "checksum": "",
+  "packageName": "com.yourdomain.youtubemusicxd_1.0.0_all.ipk"
+}

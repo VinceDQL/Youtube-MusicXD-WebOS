@@ -1,0 +1,48 @@
+{
+  "id": "com.yourdomain.youtubemusicxd.service",
+  "name": "YouTube Music XD Service",
+  "version": "1.0.0",
+  "description": "Background service for YouTube Music XD - handles streaming, local playback, and authentication",
+  "type": "nodejs",
+  "main": "service.js",
+  "services": [
+    {
+      "name": "com.yourdomain.youtubemusicxd.service",
+      "description": "YouTube Music XD core service",
+      "methods": [
+        "health",
+        "stream",
+        "local_scan",
+        "local_open",
+        "tv_sign_start",
+        "tv_sign_status",
+        "tv_sign_cancel",
+        "tv_sign_out",
+        "home",
+        "explore",
+        "search",
+        "album",
+        "artist",
+        "playlist",
+        "upnext",
+        "lyrics",
+        "suggest",
+        "library",
+        "pair_start",
+        "pair_status",
+        "pair_stop"
+      ]
+    }
+  ],
+  "requiredPermissions": [
+    "internet",
+    "mediaServer",
+    "storage",
+    "systemService"
+  ],
+  "lifecycle": {
+    "background": true,
+    "startOnBoot": false,
+    "restartOnFailure": true
+  }
+}

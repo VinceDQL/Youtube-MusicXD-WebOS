@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="320" height="320" viewBox="0 0 320 320" xmlns="http://www.w3.org/2000/svg">
+  <rect width="320" height="320" fill="#0b0b0f"/>
+  <rect x="40" y="40" width="240" height="240" rx="40" fill="#ff0033"/>
+  <polygon points="120,80 120,240 220,160" fill="white"/>
+  <text x="160" y="290" font-family="Arial, sans-serif" font-size="50" font-weight="bold" fill="#ff0033" text-anchor="middle">XD</text>
+</svg>

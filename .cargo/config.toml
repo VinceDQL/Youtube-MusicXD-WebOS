@@ -1,0 +1,28 @@
+# Cargo configuration for webOS cross-compilation
+
+[target.aarch64-unknown-linux-gnu]
+linker = "aarch64-linux-gnu-gcc"
+runner = "qemu-aarch64-static"
+
+[target.armv7-unknown-linux-gnueabihf]
+linker = "arm-linux-gnueabihf-gcc"
+runner = "qemu-arm-static"
+
+[build]
+# Target for webOS TV (ARM64)
+target = "aarch64-unknown-linux-gnu"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = "z"
+
+# Reduce binary size
+[profile.release.build-override]
+opt-level = "z"
+
+[alias]
+webos-build = "build --target aarch64-unknown-linux-gnu --release"
+webos-test = "test --target aarch64-unknown-linux-gnu"
