@@ -1,5 +1,4 @@
 name: YT MusicXD WebOS
-
 on:
   workflow_dispatch:
   push:
@@ -45,8 +44,8 @@ jobs:
             gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
             libsdl2-dev:arm64 libsdl2-image-dev:arm64 libsdl2-ttf-dev:arm64 \
             libgles2-mesa-dev:arm64 libegl1-mesa-dev:arm64 \
-            pkg-config-aarch64-linux-gnu \
-            pkg-config clang libclang-dev wget unzip ca-certificates
+            pkg-config \
+            clang libclang-dev wget unzip ca-certificates
 
       - name: Create minimal webOS SDK environment
         id: sdk
