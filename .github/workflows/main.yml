@@ -1,4 +1,4 @@
-name: YT MusicXD WebOS
+name: Youtube MusicXD WebOS
 on:
   workflow_dispatch:
   push:
