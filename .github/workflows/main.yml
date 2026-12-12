@@ -15,7 +15,7 @@ jobs:
   build:
     name: Build ARM64 IPK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -40,25 +40,42 @@ jobs:
 
       - name: Install dependencies
         run: |
+          sudo dpkg --add-architecture arm64
           sudo apt-get update
           sudo apt-get install -y \
             gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
             libsdl2-dev:arm64 libsdl2-image-dev:arm64 libsdl2-ttf-dev:arm64 \
             pkg-config clang libclang-dev \
-            wget unzip
+            wget unzip ca-certificates
 
-      - name: Download webOS SDK
+      - name: Download webOS SDK (with fallback)
+        id: sdk
         run: |
-          wget -q https://developer.lge.com/resources/sdk/webOS_SDK_24.0.0_Linux_x86_64.zip
-          unzip -q webOS_SDK_24.0.0_Linux_x86_64.zip -d /opt/webOS_SDK
-          chmod +x /opt/webOS_SDK/environment-setup.sh
+          set -e
+          SDK_URLS=(
+            "https://developer.lge.com/resources/sdk/webOS_SDK_24.0.0_Linux_x86_64.zip"
+            "https://developer.lge.com/resources/sdk/webOS_SDK_23.0.0_Linux_x86_64.zip"
+            "https://github.com/webosose/webos-sdk/releases/download/1.0.0/webOS_SDK_24.0.0_Linux_x86_64.zip"
+          )
+          for url in "${SDK_URLS[@]}"; do
+            echo "Trying: $url"
+            if wget -q --timeout=30 --tries=2 "$url" -O webOS_SDK.zip 2>/dev/null; then
+              echo "Downloaded from: $url"
+              unzip -q webOS_SDK.zip -d /opt/webOS_SDK
+              chmod +x /opt/webOS_SDK/environment-setup.sh
+              echo "sdk_path=/opt/webOS_SDK" >> $GITHUB_OUTPUT
+              exit 0
+            fi
+          done
+          echo "All SDK URLs failed" >&2
+          exit 1
 
       - name: Build for webOS ARM64
         working-directory: rust-app
         env:
-          WEBOS_SDK_PATH: /opt/webOS_SDK
+          WEBOS_SDK_PATH: ${{ steps.sdk.outputs.sdk_path }}
         run: |
-          source /opt/webOS_SDK/environment-setup.sh
+          source ${{ steps.sdk.outputs.sdk_path }}/environment-setup.sh
           cargo build --target aarch64-unknown-linux-gnu --release
 
       - name: Package IPK
