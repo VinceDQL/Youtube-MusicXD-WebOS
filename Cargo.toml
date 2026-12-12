@@ -4,10 +4,7 @@ version = "1.0.0"
 edition = "2021"
 description = "YouTube Music XD - Native webOS TV app with ByTune-style UI"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/your-repo/youtube-music-webos"
-
-[workspace]
-members = ["youtube-music-xd"]
+repository = "https://github.com/VinceDQL/Youtube-MusicXD-WebOS"
 
 [lib]
 name = "youtube_music_xd"
@@ -20,8 +17,8 @@ path = "src/main.rs"
 [dependencies]
 # GUI and rendering
 sdl2 = { version = "0.37", features = ["image", "ttf", "gfx"] }
-glow = "0.11"  # OpenGL ES 2 bindings
-bytemuck = "1.14"  # For zero-copy vertex buffers
+glow = "0.11"
+bytemuck = "1.14"
 
 # Async runtime
 tokio = { version = "1.38", features = ["full"] }
@@ -34,9 +31,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_bytes = "0.11"
 
-# InnerTube client (Rust port of YouTube.js)
+# InnerTube client
 innertube-rs = { git = "https://github.com/innertube-rs/innertube-rs" }
-# Alternative: rustypipe for YouTube Music
 rustypipe = { git = "https://github.com/rustypipe/rustypipe" }
 
 # Cryptography for PO tokens
@@ -65,11 +61,11 @@ dashmap = "5.5"
 lru = "0.12"
 url = "2.5"
 percent-encoding = "2.3"
-chrono = "0.4"  # For time formatting
+chrono = "0.4"
 
 # Image handling
 image = { version = "0.25", features = ["png", "jpeg", "gif", "webp"] }
-tiny-skia = "0.8"  # For software rendering fallback
+tiny-skia = "0.8"
 
 # QR code generation
 qrcode = "0.14"
@@ -81,16 +77,12 @@ lofty = { version = "0.28", features = ["mp3", "mp4", "flac", "vorbis", "ogg", "
 # webOS specific
 webos-service = { git = "https://github.com/webosose/webos-service-rs" }
 
-# StarfishMediaAPIs for hardware decoding (custom bindings)
-# We'll create bindings in the build.rs
-
 [build-dependencies]
 cc = "1.0"
 pkg-config = "0.3"
 bindgen = "0.68"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# For webOS TV target
 nix = "0.27"
 
 [profile.release]
