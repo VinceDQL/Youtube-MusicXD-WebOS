@@ -1,5 +1,4 @@
-# .github/workflows/build-ipk.yml
-name: Build webOS IPK
+name: YT MusicXD WebOS
 
 on:
   workflow_dispatch:
@@ -53,24 +52,23 @@ jobs:
         id: sdk
         run: |
           sudo mkdir -p /opt/webOS_SDK
-          cat > /opt/webOS_SDK/environment-setup.sh << 'EOF'
-#!/bin/bash
-export SDKTARGETSYSROOT=/
-export PKG_CONFIG_SYSROOT_DIR=/
-export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-export CC=aarch64-linux-gnu-gcc
-export CXX=aarch64-linux-gnu-g++
-export AR=aarch64-linux-gnu-ar
-export RANLIB=aarch64-linux-gnu-ranlib
-export STRIP=aarch64-linux-gnu-strip
-export CFLAGS="-O2 -pipe -fstack-protector-strong"
-export CXXFLAGS="-O2 -pipe -fstack-protector-strong"
-export LDFLAGS="-Wl,-O1 -Wl,--as-needed"
-export CPPFLAGS=""
-export ARCH=arm64
-export TARGET_ARCH=arm64
-EOF
+          printf '%s\n' '#!/bin/bash' \
+            'export SDKTARGETSYSROOT=/' \
+            'export PKG_CONFIG_SYSROOT_DIR=/' \
+            'export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig' \
+            'export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig' \
+            'export CC=aarch64-linux-gnu-gcc' \
+            'export CXX=aarch64-linux-gnu-g++' \
+            'export AR=aarch64-linux-gnu-ar' \
+            'export RANLIB=aarch64-linux-gnu-ranlib' \
+            'export STRIP=aarch64-linux-gnu-strip' \
+            'export CFLAGS="-O2 -pipe -fstack-protector-strong"' \
+            'export CXXFLAGS="-O2 -pipe -fstack-protector-strong"' \
+            'export LDFLAGS="-Wl,-O1 -Wl,--as-needed"' \
+            'export CPPFLAGS=""' \
+            'export ARCH=arm64' \
+            'export TARGET_ARCH=arm64' \
+            > /opt/webOS_SDK/environment-setup.sh
           chmod +x /opt/webOS_SDK/environment-setup.sh
           echo "sdk_path=/opt/webOS_SDK" >> $GITHUB_OUTPUT
 
