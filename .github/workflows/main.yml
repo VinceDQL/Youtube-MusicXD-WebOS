@@ -1,0 +1,75 @@
+# .github/workflows/build-ipk.yml
+name: Build webOS IPK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'rust-app/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ARM64 IPK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            libsdl2-dev:arm64 libsdl2-image-dev:arm64 libsdl2-ttf-dev:arm64 \
+            pkg-config clang libclang-dev \
+            wget unzip
+
+      - name: Download webOS SDK
+        run: |
+          wget -q https://developer.lge.com/resources/sdk/webOS_SDK_24.0.0_Linux_x86_64.zip
+          unzip -q webOS_SDK_24.0.0_Linux_x86_64.zip -d /opt/webOS_SDK
+          chmod +x /opt/webOS_SDK/environment-setup.sh
+
+      - name: Build for webOS ARM64
+        working-directory: rust-app
+        env:
+          WEBOS_SDK_PATH: /opt/webOS_SDK
+        run: |
+          source /opt/webOS_SDK/environment-setup.sh
+          cargo build --target aarch64-unknown-linux-gnu --release
+
+      - name: Package IPK
+        working-directory: rust-app
+        run: |
+          chmod +x webos/build.sh
+          ./webos/build.sh
+
+      - name: Upload IPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtube-music-xd-webos-ipk
+          path: rust-app/dist/*.ipk
+          retention-days: 30
