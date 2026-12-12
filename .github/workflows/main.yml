@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'rust-app/**'
+      - '**'
 
 permissions:
   contents: read
@@ -72,7 +72,6 @@ jobs:
           echo "sdk_path=/opt/webOS_SDK" >> $GITHUB_OUTPUT
 
       - name: Build for webOS ARM64
-        working-directory: rust-app
         env:
           WEBOS_SDK_PATH: ${{ steps.sdk.outputs.sdk_path }}
           PKG_CONFIG_PATH: /usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
@@ -87,7 +86,6 @@ jobs:
           cargo build --target aarch64-unknown-linux-gnu --release --verbose
 
       - name: Package IPK
-        working-directory: rust-app
         run: |
           chmod +x webos/build.sh
           ./webos/build.sh
@@ -96,5 +94,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: youtube-music-xd-webos-ipk
-          path: rust-app/dist/*.ipk
+          path: dist/*.ipk
           retention-days: 30
