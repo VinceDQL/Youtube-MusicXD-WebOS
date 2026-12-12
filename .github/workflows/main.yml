@@ -45,38 +45,49 @@ jobs:
           sudo apt-get install -y \
             gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
             libsdl2-dev:arm64 libsdl2-image-dev:arm64 libsdl2-ttf-dev:arm64 \
-            pkg-config clang libclang-dev \
-            wget unzip ca-certificates
+            libgles2-mesa-dev:arm64 libegl1-mesa-dev:arm64 \
+            pkg-config-aarch64-linux-gnu \
+            pkg-config clang libclang-dev wget unzip ca-certificates
 
-      - name: Download webOS SDK (with fallback)
+      - name: Create minimal webOS SDK environment
         id: sdk
         run: |
-          set -e
-          SDK_URLS=(
-            "https://developer.lge.com/resources/sdk/webOS_SDK_24.0.0_Linux_x86_64.zip"
-            "https://developer.lge.com/resources/sdk/webOS_SDK_23.0.0_Linux_x86_64.zip"
-            "https://github.com/webosose/webos-sdk/releases/download/1.0.0/webOS_SDK_24.0.0_Linux_x86_64.zip"
-          )
-          for url in "${SDK_URLS[@]}"; do
-            echo "Trying: $url"
-            if wget -q --timeout=30 --tries=2 "$url" -O webOS_SDK.zip 2>/dev/null; then
-              echo "Downloaded from: $url"
-              unzip -q webOS_SDK.zip -d /opt/webOS_SDK
-              chmod +x /opt/webOS_SDK/environment-setup.sh
-              echo "sdk_path=/opt/webOS_SDK" >> $GITHUB_OUTPUT
-              exit 0
-            fi
-          done
-          echo "All SDK URLs failed" >&2
-          exit 1
+          sudo mkdir -p /opt/webOS_SDK
+          cat > /opt/webOS_SDK/environment-setup.sh << 'EOF'
+#!/bin/bash
+export SDKTARGETSYSROOT=/
+export PKG_CONFIG_SYSROOT_DIR=/
+export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+export CC=aarch64-linux-gnu-gcc
+export CXX=aarch64-linux-gnu-g++
+export AR=aarch64-linux-gnu-ar
+export RANLIB=aarch64-linux-gnu-ranlib
+export STRIP=aarch64-linux-gnu-strip
+export CFLAGS="-O2 -pipe -fstack-protector-strong"
+export CXXFLAGS="-O2 -pipe -fstack-protector-strong"
+export LDFLAGS="-Wl,-O1 -Wl,--as-needed"
+export CPPFLAGS=""
+export ARCH=arm64
+export TARGET_ARCH=arm64
+EOF
+          chmod +x /opt/webOS_SDK/environment-setup.sh
+          echo "sdk_path=/opt/webOS_SDK" >> $GITHUB_OUTPUT
 
       - name: Build for webOS ARM64
         working-directory: rust-app
         env:
           WEBOS_SDK_PATH: ${{ steps.sdk.outputs.sdk_path }}
+          PKG_CONFIG_PATH: /usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          PKG_CONFIG_LIBDIR: /usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          PKG_CONFIG_SYSROOT_DIR: /
+          CC: aarch64-linux-gnu-gcc
+          CXX: aarch64-linux-gnu-g++
+          AR: aarch64-linux-gnu-ar
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
         run: |
           source ${{ steps.sdk.outputs.sdk_path }}/environment-setup.sh
-          cargo build --target aarch64-unknown-linux-gnu --release
+          cargo build --target aarch64-unknown-linux-gnu --release --verbose
 
       - name: Package IPK
         working-directory: rust-app
