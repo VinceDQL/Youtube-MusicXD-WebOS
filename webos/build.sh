@@ -48,26 +48,25 @@ fi
 
 # Create build directory structure
 mkdir -p "$BUILD_DIR/usr/palm/applications/$APP_ID"
-mkdir -p "$BUILD_DIR/usr/palm/services/$APP_ID.service"
 
-# Copy binary
-cp "$BINARY" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
+# Copy binary (must be executable - webOS launches it directly)
+install -m 0755 "$BINARY" "$BUILD_DIR/usr/palm/applications/$APP_ID/youtube-music-xd"
 
-# Copy appinfo.json
-cp "webos/appinfo.json" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
+install -m 0644 "webos/appinfo.json" "$BUILD_DIR/usr/palm/applications/$APP_ID/appinfo.json"
 
 # Copy icons (required - webOS won't display the app without them)
 if [ ! -f "webos/icon.png" ] || [ ! -f "webos/largeIcon.png" ]; then
     echo -e "${RED}Error: webos/icon.png and webos/largeIcon.png are required${NC}"
     exit 1
 fi
-cp "webos/icon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
-cp "webos/largeIcon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
+install -m 0644 "webos/icon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/icon.png"
+install -m 0644 "webos/largeIcon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/largeIcon.png"
 
 # Copy service files (if any)
 # cp -r "webos/service/"* "$BUILD_DIR/usr/palm/services/$APP_ID.service/" 2>/dev/null || true
 
-# Create control directory for IPK
+# Create control directory for IPK (control file only - no maintainer scripts,
+# matching what ares-package produces; a failing script aborts install with -5)
 mkdir -p "$BUILD_DIR/CONTROL"
 
 # Generate control file (fields mirror ares-package output)
@@ -84,43 +83,6 @@ webOS-Package-Format-Version: 2
 webOS-Packager-Version: x.y.x
 EOF
 
-# Create preinst script
-cat > "$BUILD_DIR/CONTROL/preinst" << 'EOF'
-#!/bin/sh
-# Pre-installation script
-echo "Installing YouTube Music XD..."
-exit 0
-EOF
-chmod +x "$BUILD_DIR/CONTROL/preinst"
-
-# Create postinst script
-cat > "$BUILD_DIR/CONTROL/postinst" << 'EOF'
-#!/bin/sh
-# Post-installation script
-echo "YouTube Music XD installed successfully!"
-# Register service if needed
-# luna-send -n 1 palm://com.webos.service.dbus/addmatch '{"match": "type=signal,interface=com.palm.systemservice"}'
-exit 0
-EOF
-chmod +x "$BUILD_DIR/CONTROL/postinst"
-
-# Create prerm script
-cat > "$BUILD_DIR/CONTROL/prerm" << 'EOF'
-#!/bin/sh
-# Pre-removal script
-echo "Removing YouTube Music XD..."
-exit 0
-EOF
-chmod +x "$BUILD_DIR/CONTROL/prerm"
-
-# Create postrm script
-cat > "$BUILD_DIR/CONTROL/postrm" << 'EOF'
-#!/bin/sh
-# Post-removal script
-echo "YouTube Music XD removed."
-exit 0
-EOF
-chmod +x "$BUILD_DIR/CONTROL/postrm"
 
 # Create debian-binary
 echo "2.0" > "$BUILD_DIR/debian-binary"
