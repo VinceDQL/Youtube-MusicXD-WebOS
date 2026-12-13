@@ -70,17 +70,18 @@ cp "webos/largeIcon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
 # Create control directory for IPK
 mkdir -p "$BUILD_DIR/CONTROL"
 
-# Generate control file
+# Generate control file (fields mirror ares-package output)
 cat > "$BUILD_DIR/CONTROL/control" << EOF
 Package: $APP_ID
 Version: $VERSION
-Architecture: aarch64
-Maintainer: Your Name <your@email.com>
-Depends: libsdl2-2.0-0, libsdl2-image-2.0-0, libsdl2-ttf-2.0-0, libgles2, libegl1
-Section: multimedia
+Architecture: arm64
+Section: misc
 Priority: optional
+Installed-Size: 1
+Maintainer: N/A <nobody@example.com>
 Description: YouTube Music XD - Native webOS TV app with ByTune-style UI.
- Stream YouTube Music, play local files, synced lyrics, and more - all without ads or subscription.
+webOS-Package-Format-Version: 2
+webOS-Packager-Version: x.y.x
 EOF
 
 # Create preinst script
@@ -124,29 +125,26 @@ chmod +x "$BUILD_DIR/CONTROL/postrm"
 # Create debian-binary
 echo "2.0" > "$BUILD_DIR/debian-binary"
 
-# Normalize ownership to root:root and timestamps to a plausible date.
-# The webOS TV package verifier rejects archives with epoch (1970) mtimes
-# or implausible metadata with error -5 (control extraction failure).
+# Normalize ownership to root:root and use a plausible timestamp.
+# Member names MUST be lowercase control.tar.gz/data.tar.gz - the webOS
+# installer extracts them by exact name (error -5 otherwise).
 NORMALIZE_DATE="2026-01-01 00:00:00 UTC"
 
-# Create CONTROL.tar.gz (contents at archive root, ./ prefix)
-(cd "$BUILD_DIR/CONTROL" && tar --owner=0 --group=0 --numeric-owner --mtime="$NORMALIZE_DATE" --format=ustar -czf "../CONTROL.tar.gz" --transform 's|^|./|' *)
+(cd "$BUILD_DIR/CONTROL" && tar --owner=0 --group=0 --numeric-owner --mtime="$NORMALIZE_DATE" --format=ustar -czf "../control.tar.gz" *)
 
-# Create data.tar.gz (usr/ at archive root)
 (cd "$BUILD_DIR" && tar --owner=0 --group=0 --numeric-owner --mtime="$NORMALIZE_DATE" --format=ustar -czf "data.tar.gz" usr)
 
-# Final IPK assembly - all members are inside $BUILD_DIR
 mkdir -p "$IPK_DIR"
-(cd "$BUILD_DIR" && ar -r "../../$IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk" \
+(cd "$BUILD_DIR" && ar -r "../../$IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk" \
     debian-binary \
-    CONTROL.tar.gz \
+    control.tar.gz \
     data.tar.gz)
 
 echo -e "${GREEN}Build complete!${NC}"
-echo -e "${GREEN}IPK created at: $IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk${NC}"
+echo -e "${GREEN}IPK created at: $IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk${NC}"
 
 # Verify IPK
-if [ -f "$IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk" ]; then
-    echo -e "${GREEN}IPK size: $(du -h "$IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk" | cut -f1)${NC}"
-    echo -e "${GREEN}To install on TV: ares-install $IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk${NC}"
+if [ -f "$IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk" ]; then
+    echo -e "${GREEN}IPK size: $(du -h "$IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk" | cut -f1)${NC}"
+    echo -e "${GREEN}To install on TV: ares-install $IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk${NC}"
 fi
