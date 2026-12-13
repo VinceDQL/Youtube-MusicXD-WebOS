@@ -62,51 +62,42 @@ fi
 install -m 0644 "webos/icon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/icon.png"
 install -m 0644 "webos/largeIcon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/largeIcon.png"
 
-# Copy service files (if any)
-# cp -r "webos/service/"* "$BUILD_DIR/usr/palm/services/$APP_ID.service/" 2>/dev/null || true
+# Stage the app directory exactly as it should appear on the TV
+STAGE="$BUILD_DIR/stage"
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
 
-# Create control directory for IPK (control file only - no maintainer scripts,
-# matching what ares-package produces; a failing script aborts install with -5)
-mkdir -p "$BUILD_DIR/CONTROL"
+install -m 0755 "$BINARY" "$STAGE/youtube-music-xd"
+install -m 0644 "webos/appinfo.json" "$STAGE/appinfo.json"
+install -m 0644 "webos/icon.png" "$STAGE/icon.png"
+install -m 0644 "webos/largeIcon.png" "$STAGE/largeIcon.png"
 
-# Generate control file (fields mirror ares-package output)
-cat > "$BUILD_DIR/CONTROL/control" << EOF
-Package: $APP_ID
-Version: $VERSION
-Architecture: arm64
-Section: misc
-Priority: optional
-Installed-Size: 1
-Maintainer: N/A <nobody@example.com>
-Description: YouTube Music XD - Native webOS TV app with ByTune-style UI.
-webOS-Package-Format-Version: 2
-webOS-Packager-Version: x.y.x
-EOF
+APP_VERSION=$(python3 -c "import json; print(json.load(open('webos/appinfo.json'))['version'])")
+APP_ID=$(python3 -c "import json; print(json.load(open('webos/appinfo.json'))['id'])")
 
+# Check the packager is available (CI installs python3)
+if ! command -v python3 >/dev/null 2>&1; then
+    echo -e "${RED}Error: python3 is required for packaging${NC}"
+    exit 1
+fi
 
-# Create debian-binary
-echo "2.0" > "$BUILD_DIR/debian-binary"
-
-# Normalize ownership to root:root and use a plausible timestamp.
-# Member names MUST be lowercase control.tar.gz/data.tar.gz - the webOS
-# installer extracts them by exact name (error -5 otherwise).
-NORMALIZE_DATE="2026-01-01 00:00:00 UTC"
-
-(cd "$BUILD_DIR/CONTROL" && tar --owner=0 --group=0 --numeric-owner --mtime="$NORMALIZE_DATE" --format=ustar -czf "../control.tar.gz" *)
-
-(cd "$BUILD_DIR" && tar --owner=0 --group=0 --numeric-owner --mtime="$NORMALIZE_DATE" --format=ustar -czf "data.tar.gz" usr)
-
+# Build the IPK with the bare-name packager (GNU ar trailing-slash names are
+# rejected by appinstalld with error -5 "Failed to extract package")
 mkdir -p "$IPK_DIR"
-(cd "$BUILD_DIR" && ar -r "../../$IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk" \
-    debian-binary \
-    control.tar.gz \
-    data.tar.gz)
+python3 "$(dirname "$0")/mkipk.py" \
+    --app-dir "$STAGE" \
+    --out-dir "$IPK_DIR" \
+    --maintainer "VinceDQL <noreply@users.noreply.github.com>" \
+    --arch arm
 
-echo -e "${GREEN}Build complete!${NC}"
-echo -e "${GREEN}IPK created at: $IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk${NC}"
-
-# Verify IPK
-if [ -f "$IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk" ]; then
-    echo -e "${GREEN}IPK size: $(du -h "$IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk" | cut -f1)${NC}"
-    echo -e "${GREEN}To install on TV: ares-install $IPK_DIR/${APP_ID}_${VERSION}_arm64.ipk${NC}"
+IPK_FILE="$IPK_DIR/${APP_ID}_${APP_VERSION}_arm.ipk"
+if [ -f "$IPK_FILE" ]; then
+    echo -e "${GREEN}Build complete!${NC}"
+    echo -e "${GREEN}IPK created at: $IPK_FILE${NC}"
+    echo -e "${GREEN}IPK size: $(du -h "$IPK_FILE" | cut -f1)${NC}"
+    echo -e "${GREEN}To install on TV: ares-install $IPK_FILE${NC}"
+else
+    echo -e "${RED}Error: IPK was not created${NC}"
+    ls -la "$IPK_DIR" || true
+    exit 1
 fi
