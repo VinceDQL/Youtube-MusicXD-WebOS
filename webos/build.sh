@@ -56,9 +56,13 @@ cp "$BINARY" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
 # Copy appinfo.json
 cp "webos/appinfo.json" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
 
-# Copy icons
-cp "webos/icon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/" 2>/dev/null || echo "icon.png not found, skipping"
-cp "webos/largeIcon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/" 2>/dev/null || echo "largeIcon.png not found, skipping"
+# Copy icons (required - webOS won't display the app without them)
+if [ ! -f "webos/icon.png" ] || [ ! -f "webos/largeIcon.png" ]; then
+    echo -e "${RED}Error: webos/icon.png and webos/largeIcon.png are required${NC}"
+    exit 1
+fi
+cp "webos/icon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
+cp "webos/largeIcon.png" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
 
 # Copy service files (if any)
 # cp -r "webos/service/"* "$BUILD_DIR/usr/palm/services/$APP_ID.service/" 2>/dev/null || true
@@ -117,37 +121,21 @@ exit 0
 EOF
 chmod +x "$BUILD_DIR/CONTROL/postrm"
 
-# Build IPK
-mkdir -p "$IPK_DIR"
-cd "$BUILD_DIR"
-ar -r "../../$IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk" \
-    debian-binary \
-    CONTROL.tar.gz \
-    data.tar.gz
-
-cd ../..
-
 # Create debian-binary
 echo "2.0" > "$BUILD_DIR/debian-binary"
 
-# Create CONTROL.tar.gz
-cd "$BUILD_DIR/CONTROL"
-tar -czf "../../CONTROL.tar.gz" *
-cd ../..
+# Create CONTROL.tar.gz (contents at archive root)
+(cd "$BUILD_DIR/CONTROL" && tar -czf "../CONTROL.tar.gz" *)
 
-# Create data.tar.gz
-cd "$BUILD_DIR"
-tar -czf "../data.tar.gz" usr
-cd ../..
+# Create data.tar.gz (usr/ at archive root)
+(cd "$BUILD_DIR" && tar -czf "data.tar.gz" usr)
 
-# Final IPK assembly
-cd "$BUILD_DIR"
-ar -r "../../$IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk" \
+# Final IPK assembly - all four members are inside $BUILD_DIR
+mkdir -p "$IPK_DIR"
+(cd "$BUILD_DIR" && ar -r "../../$IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk" \
     debian-binary \
     CONTROL.tar.gz \
-    data.tar.gz
-
-cd ../..
+    data.tar.gz)
 
 echo -e "${GREEN}Build complete!${NC}"
 echo -e "${GREEN}IPK created at: $IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk${NC}"
