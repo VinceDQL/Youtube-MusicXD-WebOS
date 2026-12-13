@@ -87,14 +87,20 @@ jobs:
           PKG_CONFIG_PATH: /usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
           PKG_CONFIG_LIBDIR: /usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
           PKG_CONFIG_SYSROOT_DIR: /
+          PKG_CONFIG_ALLOW_SYSTEM_CFLAGS: 1
           CC: aarch64-linux-gnu-gcc
           CXX: aarch64-linux-gnu-g++
           AR: aarch64-linux-gnu-ar
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_gnu: --sysroot=/ -I/usr/aarch64-linux-gnu/usr/include
         run: |
+          export LIBCLANG_PATH=$(dirname $(find /usr/lib/llvm-* /usr/lib -name 'libclang.so*' 2>/dev/null | head -1))
+          echo "Using LIBCLANG_PATH=$LIBCLANG_PATH"
           source ${{ steps.sdk.outputs.sdk_path }}/environment-setup.sh
           rustup target add aarch64-unknown-linux-gnu
-          cargo build --target aarch64-unknown-linux-gnu --release --verbose
+          cargo build --target aarch64-unknown-linux-gnu --release --verbose 2>&1 | tee build.log || true
+          grep -E 'error(\[|:)' build.log && exit 1 || true
+          test -f target/aarch64-unknown-linux-gnu/release/youtube-music-xd || { echo "Build did not produce binary"; tail -50 build.log; exit 1; }
 
       - name: Package IPK
         run: |

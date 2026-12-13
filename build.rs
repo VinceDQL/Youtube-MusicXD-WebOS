@@ -11,13 +11,12 @@ fn main() {
 
     // Target webOS TV
     let target = env::var("TARGET").unwrap_or_default();
-    let is_webos = env::var("WEBOS_SDK_PATH").is_ok();
 
-    if is_webos {
+    if env::var("WEBOS_SDK_PATH").is_ok() {
         // Link against webOS system libraries only when the SDK is present.
         // Starfish is resolved at runtime; webos-service is not used by the code.
-        println!("cargo:rustc-link-lib=dylib=glesv2");
-        println!("cargo:rustc-link-lib=dylib=egl");
+        println!("cargo:rustc-link-lib=dylib=GLESv2");
+        println!("cargo:rustc-link-lib=dylib=EGL");
         println!("cargo:rustc-link-lib=dylib=SDL2");
         println!("cargo:rustc-link-lib=dylib=SDL2_image");
         println!("cargo:rustc-link-lib=dylib=SDL2_ttf");
@@ -38,13 +37,8 @@ fn main() {
     }
 
     // Generate bindgen bindings for StarfishMediaAPIs only when explicitly asked,
-    // since the header only exists inside the real webOS SDK.
-    if env::var("WEBOS_SDK_PATH").is_ok() {
-        generate_starfish_bindings();
-    }
-
-    // Generate bindgen bindings for StarfishMediaAPIs
-    if is_webos || env::var("DOCS_RS").is_ok() {
+    // since the bindings are declared inline in player.rs and bindgen output is unused.
+    if env::var("GENERATE_STARFISH_BINDINGS").is_ok() {
         generate_starfish_bindings();
     }
 
