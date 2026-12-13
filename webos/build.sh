@@ -124,13 +124,18 @@ chmod +x "$BUILD_DIR/CONTROL/postrm"
 # Create debian-binary
 echo "2.0" > "$BUILD_DIR/debian-binary"
 
-# Create CONTROL.tar.gz (contents at archive root)
-(cd "$BUILD_DIR/CONTROL" && tar -czf "../CONTROL.tar.gz" *)
+# Normalize ownership to root:root and timestamps to a plausible date.
+# The webOS TV package verifier rejects archives with epoch (1970) mtimes
+# or implausible metadata with error -5 (control extraction failure).
+NORMALIZE_DATE="2026-01-01 00:00:00 UTC"
+
+# Create CONTROL.tar.gz (contents at archive root, ./ prefix)
+(cd "$BUILD_DIR/CONTROL" && tar --owner=0 --group=0 --numeric-owner --mtime="$NORMALIZE_DATE" --format=ustar -czf "../CONTROL.tar.gz" --transform 's|^|./|' *)
 
 # Create data.tar.gz (usr/ at archive root)
-(cd "$BUILD_DIR" && tar -czf "data.tar.gz" usr)
+(cd "$BUILD_DIR" && tar --owner=0 --group=0 --numeric-owner --mtime="$NORMALIZE_DATE" --format=ustar -czf "data.tar.gz" usr)
 
-# Final IPK assembly - all four members are inside $BUILD_DIR
+# Final IPK assembly - all members are inside $BUILD_DIR
 mkdir -p "$IPK_DIR"
 (cd "$BUILD_DIR" && ar -r "../../$IPK_DIR/${APP_ID}_${VERSION}_aarch64.ipk" \
     debian-binary \
