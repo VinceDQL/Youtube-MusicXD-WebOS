@@ -20,12 +20,13 @@ pub use pair::PairScreen;
 pub use local_music::LocalMusicScreen;
 pub use detail::DetailScreen;
 
-use crate::api::{YoutubeMusicClient, ShelfSection};
+use crate::api::YoutubeMusicClient;
 use crate::auth::AuthManager;
 use crate::player::Player;
 use crate::render::Renderer;
-use crate::ui::{FocusManager, FocusKey, Direction, NavAction, Component, Container, Button, Rect};
+use crate::ui::{FocusManager, FocusKey, NavAction};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScreenType {
     Home,
     Explore,
@@ -81,22 +82,26 @@ impl ScreenManager {
     }
 
     pub fn current_screen(&self) -> ScreenType {
-        self.current_screen.clone()
+        self.current_screen
     }
 
     pub fn navigate_to(&mut self, screen: ScreenType, player: &Player, client: &YoutubeMusicClient, auth: &AuthManager) {
-        if std::mem::discriminant(&self.current_screen) != std::mem::discriminant(&screen) {
-            if let Some(current) = self.screens.get_mut(&self.current_screen) {
+        if self.current_screen != screen {
+            let prev_type = self.current_screen;
+            if let Some(mut current) = self.screens.remove(&prev_type) {
                 current.exit();
+                self.screens.insert(prev_type, current);
             }
 
             if !matches!(screen, ScreenType::NowPlayingFullscreen | ScreenType::Pair) {
-                self.nav_stack.push(self.current_screen.clone());
+                self.nav_stack.push(self.current_screen);
             }
 
             self.current_screen = screen;
-            if let Some(new_screen) = self.screens.get_mut(&self.current_screen) {
+            let current_type = self.current_screen;
+            if let Some(mut new_screen) = self.screens.remove(&current_type) {
                 new_screen.enter(self, player, client, auth);
+                self.screens.insert(current_type, new_screen);
             }
         }
     }
@@ -124,60 +129,36 @@ impl ScreenManager {
     }
 
     pub fn update(&mut self, dt: f32, player: &mut Player, client: &YoutubeMusicClient, auth: &AuthManager) -> anyhow::Result<()> {
-        if let Some(screen) = self.screens.get_mut(&self.current_screen) {
+        let current = self.current_screen;
+        if let Some(mut screen) = self.screens.remove(&current) {
             screen.update(dt, player, client, auth)?;
+            self.screens.insert(current, screen);
         }
         Ok(())
     }
 
     pub fn render(&mut self, renderer: &mut Renderer, player: &Player) -> anyhow::Result<()> {
-        if let Some(screen) = self.screens.get_mut(&self.current_screen) {
+        let current = self.current_screen;
+        if let Some(mut screen) = self.screens.remove(&current) {
             screen.render(renderer, player)?;
+            self.screens.insert(current, screen);
         }
         Ok(())
     }
 
     pub fn handle_input(&mut self, action: NavAction, player: &mut Player, client: &YoutubeMusicClient, auth: &AuthManager) -> bool {
-        if let Some(screen) = self.screens.get_mut(&self.current_screen) {
-            screen.handle_input(action, self, player, client, auth)
-        } else {
-            false
+        let current = self.current_screen;
+        match self.screens.remove(&current) {
+            Some(mut screen) => {
+                let handled = screen.handle_input(action, self, player, client, auth);
+                self.screens.insert(current, screen);
+                handled
+            }
+            None => false,
         }
     }
 
     pub fn focus_manager(&self) -> std::sync::Arc<parking_lot::RwLock<FocusManager>> {
         self.focus_manager.clone()
-    }
-}
-
-// Implement Clone for ScreenType
-impl Clone for ScreenType {
-    fn clone(&self) -> Self {
-        match self {
-            ScreenType::Home => ScreenType::Home,
-            ScreenType::Explore => ScreenType::Explore,
-            ScreenType::Search => ScreenType::Search,
-            ScreenType::Library => ScreenType::Library,
-            ScreenType::NowPlaying => ScreenType::NowPlaying,
-            ScreenType::NowPlayingFullscreen => ScreenType::NowPlayingFullscreen,
-            ScreenType::Settings => ScreenType::Settings,
-            ScreenType::Pair => ScreenType::Pair,
-            ScreenType::LocalMusic => ScreenType::LocalMusic,
-            ScreenType::Detail => ScreenType::Detail,
-        }
-    }
-}
-
-impl PartialEq for ScreenType {
-    fn eq(&self, other: &Self) -> bool {
-        std::mem::discriminant(self) == std::mem::discriminant(other)
-    }
-}
-
-impl Eq for ScreenType {}
-
-impl std::hash::Hash for ScreenType {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::mem::discriminant(self).hash(state);
     }
 }

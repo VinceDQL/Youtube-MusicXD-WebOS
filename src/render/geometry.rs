@@ -14,7 +14,7 @@ impl Quad {
     pub fn new(gl: &Context) -> Result<Self, String> {
         unsafe {
             // Full-screen quad vertices: position (x, y), tex_coord (u, v)
-            let vertices: [f32; 20] = [
+            let vertices: [f32; 16] = [
                 // x, y, u, v
                 -1.0, -1.0, 0.0, 0.0, // bottom-left
                 1.0, -1.0, 1.0, 0.0,  // bottom-right
@@ -96,7 +96,7 @@ impl RoundedRect {
     pub fn new(gl: &Context, radius: f32) -> Result<Self, String> {
         // Generate vertices for a rounded rectangle
         // We'll use a simple quad and handle rounding in the shader
-        let vertices: [f32; 20] = [
+        let vertices: [f32; 16] = [
             -1.0, -1.0, 0.0, 0.0,
             1.0, -1.0, 1.0, 0.0,
             1.0, 1.0, 1.0, 1.0,
@@ -147,8 +147,8 @@ impl RoundedRect {
 
     pub fn draw(&self, gl: &Context, shader: &crate::render::shaders::ShaderProgram, x: f32, y: f32, w: f32, h: f32) {
         // Set resolution uniform for SDF rounding
-        shader.set_resolution(w, h);
-        shader.set_border_radius(self.radius);
+        shader.set_resolution(gl, w, h);
+        shader.set_border_radius(gl, self.radius);
 
         unsafe {
             gl.bind_vertex_array(Some(self.vao));
@@ -174,7 +174,7 @@ impl TextMesh {
             let vbo = gl.create_buffer().map_err(|e| e.to_string())?;
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
             // Dynamic buffer for text vertices
-            gl.buffer_data_size(glow::ARRAY_BUFFER, 4096 * mem::size_of::<TextVertex>() as isize, glow::DYNAMIC_DRAW);
+            gl.buffer_data_size(glow::ARRAY_BUFFER, (4096 * mem::size_of::<TextVertex>()) as i32, glow::DYNAMIC_DRAW);
 
             // Position
             gl.enable_vertex_attrib_array(0);

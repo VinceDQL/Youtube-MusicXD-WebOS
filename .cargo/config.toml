@@ -9,8 +9,7 @@ linker = "arm-linux-gnueabihf-gcc"
 runner = "qemu-arm-static"
 
 [build]
-# Target for webOS TV (ARM64)
-target = "aarch64-unknown-linux-gnu"
+# Pass --target aarch64-unknown-linux-gnu explicitly for webOS builds
 
 [profile.release]
 lto = true

@@ -14,7 +14,8 @@ use tracing::{debug, error, info, warn};
 pub struct AuthTokens {
     pub access_token: String,
     pub refresh_token: String,
-    pub expires_at: Instant,
+    #[serde(default, skip)]
+    pub expires_at: Option<Instant>,
     pub client_id: String,
     pub client_secret: String,
     pub scope: String,
@@ -48,6 +49,7 @@ pub enum AuthState {
     Expired,
 }
 
+#[derive(Clone)]
 pub struct AuthManager {
     http_client: Client,
     state: Arc<RwLock<AuthState>>,
@@ -169,7 +171,7 @@ impl AuthManager {
                             let auth_tokens = AuthTokens {
                                 access_token: token_resp.access_token,
                                 refresh_token: token_resp.refresh_token.unwrap_or_default(),
-                                expires_at,
+                                expires_at: Some(expires_at),
                                 client_id: client_id.clone(),
                                 client_secret: client_secret.clone(),
                                 scope: token_resp.scope,
@@ -296,10 +298,12 @@ impl AuthManager {
 
         // Check if access token is expired and refresh if needed
         if let Some(ref t) = tokens {
-            if Instant::now() >= t.expires_at - Duration::from_secs(60) {
+            if let Some(exp) = t.expires_at {
+                if Instant::now() >= exp - Duration::from_secs(60) {
                 // Try to refresh
                 if let Ok(new_tokens) = self.refresh_tokens(t).await {
                     return Some(new_tokens);
+                }
                 }
             }
         }
@@ -329,7 +333,7 @@ impl AuthManager {
         let new_tokens = AuthTokens {
             access_token: token_resp.access_token,
             refresh_token: token_resp.refresh_token.unwrap_or_else(|| tokens.refresh_token.clone()),
-            expires_at,
+            expires_at: Some(expires_at),
             client_id: tokens.client_id.clone(),
             client_secret: tokens.client_secret.clone(),
             scope: token_resp.scope,

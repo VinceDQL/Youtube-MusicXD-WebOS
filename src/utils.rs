@@ -80,18 +80,18 @@ pub fn rgb_to_hex(rgb: [f32; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", r, g, b)
 }
 
-// YouTube-style color palette
-pub const YT_RED: [f32; 3] = [1.0, 0.0, 0.2];
-pub const YT_RED_DARK: [f32; 3] = [0.8, 0.0, 0.15];
-pub const YT_ORANGE: [f32; 3] = [1.0, 0.59, 0.0];
-pub const YT_PURPLE: [f32; 3] = [0.38, 0.31, 1.0];
-pub const YT_GREEN: [f32; 3] = [0.0, 0.63, 0.47];
-pub const YT_BG: [f32; 3] = [0.04, 0.04, 0.06];
-pub const YT_SURFACE: [f32; 3] = [0.1, 0.1, 0.15];
-pub const YT_TEXT: [f32; 3] = [1.0, 1.0, 1.0];
-pub const YT_TEXT_SECONDARY: [f32; 3] = [0.66, 0.67, 0.74];
-pub const YT_TEXT_MUTED: [f32; 3] = [0.4, 0.4, 0.5];
-pub const YT_BORDER: [f32; 3] = [0.2, 0.2, 0.25];
+// YouTube-style color palette (RGBA)
+pub const YT_RED: [f32; 4] = [1.0, 0.0, 0.2, 1.0];
+pub const YT_RED_DARK: [f32; 4] = [0.8, 0.0, 0.15, 1.0];
+pub const YT_ORANGE: [f32; 4] = [1.0, 0.59, 0.0, 1.0];
+pub const YT_PURPLE: [f32; 4] = [0.38, 0.31, 1.0, 1.0];
+pub const YT_GREEN: [f32; 4] = [0.0, 0.63, 0.47, 1.0];
+pub const YT_BG: [f32; 4] = [0.04, 0.04, 0.06, 1.0];
+pub const YT_SURFACE: [f32; 4] = [0.1, 0.1, 0.15, 1.0];
+pub const YT_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+pub const YT_TEXT_SECONDARY: [f32; 4] = [0.66, 0.67, 0.74, 1.0];
+pub const YT_TEXT_MUTED: [f32; 4] = [0.4, 0.4, 0.5, 1.0];
+pub const YT_BORDER: [f32; 4] = [0.2, 0.2, 0.25, 1.0];
 
 // Easing functions
 pub fn ease_out_cubic(t: f32) -> f32 {
@@ -128,9 +128,10 @@ where
     }
 }
 
-pub async fn retry_with_backoff<F, T, E>(mut f: F, max_retries: u32, base_delay: Duration) -> Result<T, E>
+pub async fn retry_with_backoff<F, Fut, T, E>(mut f: F, max_retries: u32, base_delay: Duration) -> Result<T, E>
 where
-    F: FnMut() -> std::future::Future<Output = Result<T, E>>,
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
     E: std::fmt::Debug,
 {
     let mut delay = base_delay;

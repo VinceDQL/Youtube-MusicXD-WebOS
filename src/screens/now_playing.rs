@@ -55,6 +55,7 @@ impl super::Screen for NowPlayingScreen {
         // Load lyrics for current track
         if let Some(track) = player.current_track() {
             self.lyrics_loading = true;
+            let client2 = client.clone();
             let client = client.clone();
             let track_id = track.id.clone();
 
@@ -68,9 +69,9 @@ impl super::Screen for NowPlayingScreen {
             });
 
             // Load up next
-            let client2 = client.clone();
+            let track_id2 = track.id.clone();
             tokio::spawn(async move {
-                match client2.get_up_next(&track_id).await {
+                match client2.get_up_next(&track_id2).await {
                     Ok(items) => {
                         // Update up_next
                     }
@@ -103,58 +104,55 @@ impl super::Screen for NowPlayingScreen {
     }
 
     fn render(&mut self, renderer: &mut Renderer, player: &Player) -> Result<()> {
-        let ui = renderer.ui_renderer();
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
 
         if let Some(track) = player.current_track() {
-            let thumbnail = renderer.texture_manager().get_or_load(&track.thumbnail_url)?;
+            let thumbnail = renderer.load_texture(&track.thumbnail_url)?;
 
             // Background with artwork
-            ui.draw_rect(gl, shader, 0.0, 0.0, 1920.0, 1080.0, utils::YT_BG, 0.0);
+            renderer.draw_rect( 0.0, 0.0, 1920.0, 1080.0, utils::YT_BG, 0.0);
 
             // Large artwork on left
             let art_size = 500.0;
             let art_x = 120.0;
             let art_y = (1080.0 - art_size) * 0.5;
-            ui.draw_rounded_image(gl, shader, thumbnail, art_x, art_y, art_size, art_size, 36.0);
+            renderer.draw_rounded_image( thumbnail, art_x, art_y, art_size, art_size, 36.0);
 
             // Ambient glow from artwork
             // (Would extract palette from artwork)
 
             // Track info
             let info_x = art_x + art_size + 80.0;
-            ui.draw_text(gl, shader, &track.name, info_x, art_y + 50.0, 60.0, utils::YT_TEXT, "manrope_bold");
-            ui.draw_text(gl, shader, &track.artist, info_x, art_y + 130.0, 32.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &track.name, info_x, art_y + 50.0, 60.0, utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( &track.artist, info_x, art_y + 130.0, 32.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
             // Progress bar
             let progress = player.progress();
             let bar_w = 800.0;
             let bar_y = art_y + 200.0;
-            ui.draw_rect(gl, shader, info_x, bar_y, bar_w, 12.0, [0.3, 0.3, 0.4, 1.0], 6.0);
-            ui.draw_rect(gl, shader, info_x, bar_y, bar_w * progress, 12.0, utils::YT_RED, 6.0);
+            renderer.draw_rect( info_x, bar_y, bar_w, 12.0, [0.3, 0.3, 0.4, 1.0], 6.0);
+            renderer.draw_rect( info_x, bar_y, bar_w * progress, 12.0, utils::YT_RED, 6.0);
 
             // Time
             let pos = player.position();
             let dur = player.duration();
-            ui.draw_text(gl, shader, &utils::format_duration(pos), info_x, bar_y + 30.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
-            ui.draw_text(gl, shader, &utils::format_duration(dur), info_x + bar_w - 80.0, bar_y + 30.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &utils::format_duration(pos), info_x, bar_y + 30.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &utils::format_duration(dur), info_x + bar_w - 80.0, bar_y + 30.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
             // Controls
             let ctrl_y = art_y + 300.0;
-            self.render_controls(ui, renderer, info_x, ctrl_y, player)?;
+            self.render_controls(renderer, info_x, ctrl_y, player)?;
 
             // Tabs
             let tabs_y = ctrl_y + 150.0;
-            self.render_tabs(ui, renderer, info_x, tabs_y)?;
+            self.render_tabs(renderer, info_x, tabs_y)?;
 
             // Panel content
             let panel_y = tabs_y + 100.0;
             let panel_h = 1080.0 - panel_y - 100.0;
             match self.tab {
-                NowPlayingTab::Lyrics => self.render_lyrics_panel(ui, renderer, info_x, panel_y, 800.0, panel_h)?,
-                NowPlayingTab::Queue => self.render_queue_panel(ui, renderer, info_x, panel_y, 800.0, panel_h, player)?,
-                NowPlayingTab::UpNext => self.render_up_next_panel(ui, renderer, info_x, panel_y, 800.0, panel_h)?,
+                NowPlayingTab::Lyrics => self.render_lyrics_panel(renderer, info_x, panel_y, 800.0, panel_h)?,
+                NowPlayingTab::Queue => self.render_queue_panel(renderer, info_x, panel_y, 800.0, panel_h, player)?,
+                NowPlayingTab::UpNext => self.render_up_next_panel(renderer, info_x, panel_y, 800.0, panel_h)?,
             }
         }
 
@@ -203,56 +201,50 @@ impl super::Screen for NowPlayingScreen {
 }
 
 impl NowPlayingScreen {
-    fn render_controls(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32, player: &Player) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        let btn_size = 104.0;
+    fn render_controls(&mut self, renderer: &mut Renderer, x: f32, y: f32, player: &Player) -> Result<()> {
+                let btn_size = 104.0;
         let gap = 30.0;
 
         // Shuffle
         let shuffle_active = player.shuffle();
-        ui.draw_rect(gl, shader, x, y, btn_size, btn_size,
+        renderer.draw_rect( x, y, btn_size, btn_size,
             if shuffle_active { utils::YT_RED } else { utils::YT_SURFACE }, btn_size * 0.5);
-        ui.draw_text(gl, shader, "⇄", x + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
+        renderer.draw_text( "⇄", x + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
 
         // Previous
-        ui.draw_rect(gl, shader, x + btn_size + gap, y, btn_size, btn_size, utils::YT_SURFACE, btn_size * 0.5);
-        ui.draw_text(gl, shader, "⏮", x + btn_size + gap + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
+        renderer.draw_rect( x + btn_size + gap, y, btn_size, btn_size, utils::YT_SURFACE, btn_size * 0.5);
+        renderer.draw_text( "⏮", x + btn_size + gap + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
 
         // Play/Pause
         let play_size = 132.0;
-        let play_x = x + 2 * (btn_size + gap);
+        let play_x = x + 2.0 * (btn_size + gap);
         let play_y = y - (play_size - btn_size) * 0.5;
-        ui.draw_rect(gl, shader, play_x, play_y, play_size, play_size, utils::YT_TEXT, play_size * 0.5);
+        renderer.draw_rect( play_x, play_y, play_size, play_size, utils::YT_TEXT, play_size * 0.5);
         let icon = if player.is_playing() { "⏸" } else { "▶" };
-        ui.draw_text(gl, shader, icon, play_x + 40.0, play_y + 20.0, 72.0, utils::YT_BG, "icons");
+        renderer.draw_text( icon, play_x + 40.0, play_y + 20.0, 72.0, utils::YT_BG, "icons");
 
         // Next
         let next_x = play_x + play_size + gap;
-        ui.draw_rect(gl, shader, next_x, y, btn_size, btn_size, utils::YT_SURFACE, btn_size * 0.5);
-        ui.draw_text(gl, shader, "⏭", next_x + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
+        renderer.draw_rect( next_x, y, btn_size, btn_size, utils::YT_SURFACE, btn_size * 0.5);
+        renderer.draw_text( "⏭", next_x + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
 
         // Repeat
         let repeat_mode = player.repeat_mode();
         let repeat_active = repeat_mode != crate::player::RepeatMode::Off;
-        ui.draw_rect(gl, shader, next_x + btn_size + gap, y, btn_size, btn_size,
+        renderer.draw_rect( next_x + btn_size + gap, y, btn_size, btn_size,
             if repeat_active { utils::YT_RED } else { utils::YT_SURFACE }, btn_size * 0.5);
         let repeat_icon = match repeat_mode {
             crate::player::RepeatMode::One => "🔂",
             crate::player::RepeatMode::All => "🔁",
             _ => "🔁",
         };
-        ui.draw_text(gl, shader, repeat_icon, next_x + btn_size + gap + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
+        renderer.draw_text( repeat_icon, next_x + btn_size + gap + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
 
         Ok(())
     }
 
-    fn render_tabs(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        let tabs = [
+    fn render_tabs(&mut self, renderer: &mut Renderer, x: f32, y: f32) -> Result<()> {
+                let tabs = [
             ("Up next", NowPlayingTab::UpNext),
             ("Lyrics", NowPlayingTab::Lyrics),
             ("Queue", NowPlayingTab::Queue),
@@ -266,21 +258,18 @@ impl NowPlayingScreen {
             let bg = if active { [1.0, 1.0, 1.0, 0.14] } else { [1.0, 1.0, 1.0, 0.06] };
             let text_color = if active { utils::YT_TEXT } else { utils::YT_TEXT_SECONDARY };
 
-            ui.draw_rect(gl, shader, tab_x, y, tab_w, tab_h, bg, tab_h * 0.5);
-            ui.draw_text(gl, shader, label, tab_x + 20.0, y + 18.0, 26.0, text_color, "manrope_bold");
+            renderer.draw_rect( tab_x, y, tab_w, tab_h, bg, tab_h * 0.5);
+            renderer.draw_text( label, tab_x + 20.0, y + 18.0, 26.0, text_color, "manrope_bold");
         }
 
         Ok(())
     }
 
-    fn render_lyrics_panel(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        ui.draw_rect(gl, shader, x, y, w, h, [0.0, 0.0, 0.0, 0.4], 28.0);
+    fn render_lyrics_panel(&mut self, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
+                renderer.draw_rect( x, y, w, h, [0.0, 0.0, 0.0, 0.4], 28.0);
 
         if self.lyrics_loading {
-            ui.draw_text(gl, shader, "Loading lyrics…", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
+            renderer.draw_text( "Loading lyrics…", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
         } else if let Some(lyrics) = &self.lyrics {
             if let Some(lines) = &lyrics.lines {
                 let line_h = 50.0;
@@ -292,31 +281,28 @@ impl NowPlayingScreen {
                         let active_threshold = progress * lines.len() as f32;
                         let is_active = (i as f32 - active_threshold).abs() < 0.5;
 
-                        let color = if is_active { utils::YT_TEXT } else if i as f32 < active_threshold { utils::YT_TEXT_SECONDARY } else { utils::YT_TEXT_MUTED };
+                        let color = if is_active { utils::YT_TEXT } else if (i as f32) < active_threshold { utils::YT_TEXT_SECONDARY } else { utils::YT_TEXT_MUTED };
                         let size = if is_active { 38.0 } else { 34.0 };
 
-                        ui.draw_text(gl, shader, &line.text, x + 40.0, line_y, size, color, if is_active { "manrope_bold" } else { "manrope_medium" });
+                        renderer.draw_text( &line.text, x + 40.0, line_y, size, color, if is_active { "manrope_bold" } else { "manrope_medium" });
                     }
                 }
             } else {
-                ui.draw_text(gl, shader, "No lyrics available for this song.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
+                renderer.draw_text( "No lyrics available for this song.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
             }
         } else {
-            ui.draw_text(gl, shader, "No lyrics available", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
+            renderer.draw_text( "No lyrics available", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
         }
 
         Ok(())
     }
 
-    fn render_queue_panel(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32, player: &Player) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        let queue = player.queue();
+    fn render_queue_panel(&mut self, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32, player: &Player) -> Result<()> {
+                let queue = player.queue();
         let current_idx = player.current_index();
 
         if queue.is_empty() {
-            ui.draw_text(gl, shader, "The queue is empty.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
+            renderer.draw_text( "The queue is empty.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
             return Ok(());
         }
 
@@ -328,25 +314,22 @@ impl NowPlayingScreen {
             let row_y = y + 20.0 + i as f32 * row_h;
 
             let bg = if i == current_idx { [0.2, 0.15, 0.2, 1.0] } else { utils::YT_SURFACE };
-            ui.draw_rect(gl, shader, x, row_y, w - 40.0, row_h - 10.0, bg, 12.0);
+            renderer.draw_rect( x, row_y, w - 40.0, row_h - 10.0, bg, 12.0);
 
-            let texture = renderer.texture_manager().get_or_load(&track.thumbnail_url)?;
-            ui.draw_rounded_image(gl, shader, texture, x + 16.0, row_y + 8.0, 64.0, 64.0, 14.0);
+            let texture = renderer.load_texture(&track.thumbnail_url)?;
+            renderer.draw_rounded_image( texture, x + 16.0, row_y + 8.0, 64.0, 64.0, 14.0);
 
             let prefix = if i == current_idx { "♪ " } else { &format!("{}. ", i + 1) };
-            ui.draw_text(gl, shader, &format!("{}{}", prefix, track.name), x + 100.0, row_y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
-            ui.draw_text(gl, shader, &track.artist, x + 100.0, row_y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &format!("{}{}", prefix, track.name), x + 100.0, row_y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( &track.artist, x + 100.0, row_y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
         }
 
         Ok(())
     }
 
-    fn render_up_next_panel(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        if self.up_next.is_empty() {
-            ui.draw_text(gl, shader, "Nothing suggested after this song.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
+    fn render_up_next_panel(&mut self, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
+                if self.up_next.is_empty() {
+            renderer.draw_text( "Nothing suggested after this song.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
             return Ok(());
         }
 
@@ -357,11 +340,11 @@ impl NowPlayingScreen {
             let track = &self.up_next[i];
             let row_y = y + 20.0 + i as f32 * row_h;
 
-            let texture = renderer.texture_manager().get_or_load(&track.thumbnail_url)?;
-            ui.draw_rounded_image(gl, shader, texture, x + 16.0, row_y + 10.0, 80.0, 80.0, 14.0);
+            let texture = renderer.load_texture(&track.thumbnail_url)?;
+            renderer.draw_rounded_image( texture, x + 16.0, row_y + 10.0, 80.0, 80.0, 14.0);
 
-            ui.draw_text(gl, shader, &track.name, x + 120.0, row_y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
-            ui.draw_text(gl, shader, &track.artist, x + 120.0, row_y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &track.name, x + 120.0, row_y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( &track.artist, x + 120.0, row_y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
         }
 
         Ok(())
@@ -397,8 +380,8 @@ impl NowPlayingFullscreenScreen {
             lyrics: None,
             lyrics_offset: 0.0,
             artwork_palette: ArtworkPalette {
-                background: utils::YT_BG,
-                accent: utils::YT_RED,
+                background: [utils::YT_BG[0], utils::YT_BG[1], utils::YT_BG[2]],
+                accent: [utils::YT_RED[0], utils::YT_RED[1], utils::YT_RED[2]],
                 wash: [0.2, 0.1, 0.15],
             },
             show_controls: true,
@@ -463,67 +446,64 @@ impl super::Screen for NowPlayingFullscreenScreen {
 
     fn render(&mut self, renderer: &mut Renderer, player: &Player) -> Result<()> {
         if let Some(track) = player.current_track() {
-            let ui = renderer.ui_renderer();
-            let gl = &renderer.gl;
-            let shader = &renderer.shader;
 
             // Fullscreen background with artwork colors
-            ui.draw_rect(gl, shader, 0.0, 0.0, 1920.0, 1080.0,
+            renderer.draw_rect( 0.0, 0.0, 1920.0, 1080.0,
                 [self.artwork_palette.background[0], self.artwork_palette.background[1], self.artwork_palette.background[2], 1.0], 0.0);
 
             // Ambient artwork glow layers
-            self.render_ambient_glow(ui, renderer)?;
+            self.render_ambient_glow(renderer)?;
 
             // Large artwork on left (hero)
             let art_size = 500.0;
             let art_x = 120.0;
             let art_y = (1080.0 - art_size) * 0.5;
-            let texture = renderer.texture_manager().get_or_load(&track.thumbnail_url)?;
-            ui.draw_rounded_image(gl, shader, texture, art_x, art_y, art_size, art_size, 36.0);
+            let texture = renderer.load_texture(&track.thumbnail_url)?;
+            renderer.draw_rounded_image( texture, art_x, art_y, art_size, art_size, 36.0);
 
             // Artwork ambient glow behind it
-            self.render_artwork_glow(ui, renderer, art_x, art_y, art_size)?;
+            self.render_artwork_glow(renderer, art_x, art_y, art_size)?;
 
             // Track info on right of artwork
             let info_x = art_x + art_size + 80.0;
-            ui.draw_text(gl, shader, &track.name, info_x, art_y + 50.0, 60.0, utils::YT_TEXT, "manrope_bold");
-            ui.draw_text(gl, shader, &track.artist, info_x, art_y + 130.0, 32.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &track.name, info_x, art_y + 50.0, 60.0, utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( &track.artist, info_x, art_y + 130.0, 32.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
             // Progress bar
             let progress = player.progress();
             let bar_w = 800.0;
             let bar_y = art_y + 200.0;
-            ui.draw_rect(gl, shader, info_x, bar_y, bar_w, 12.0, [0.3, 0.3, 0.4, 1.0], 6.0);
-            ui.draw_rect(gl, shader, info_x, bar_y, bar_w * progress, 12.0, utils::YT_RED, 6.0);
+            renderer.draw_rect( info_x, bar_y, bar_w, 12.0, [0.3, 0.3, 0.4, 1.0], 6.0);
+            renderer.draw_rect( info_x, bar_y, bar_w * progress, 12.0, utils::YT_RED, 6.0);
 
             // Time
             let pos = player.position();
             let dur = player.duration();
-            ui.draw_text(gl, shader, &utils::format_duration(pos), info_x, bar_y + 30.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
-            ui.draw_text(gl, shader, &utils::format_duration(dur), info_x + bar_w - 80.0, bar_y + 30.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &utils::format_duration(pos), info_x, bar_y + 30.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &utils::format_duration(dur), info_x + bar_w - 80.0, bar_y + 30.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
             // Controls (fade in/out based on idle)
             if self.show_controls {
                 let ctrl_y = art_y + 300.0;
-                self.render_controls(ui, renderer, info_x, ctrl_y, player)?;
+                self.render_controls(renderer, info_x, ctrl_y, player)?;
 
                 // Mode tabs
                 let tabs_y = ctrl_y + 150.0;
-                self.render_mode_tabs(ui, renderer, info_x, tabs_y)?;
+                self.render_mode_tabs(renderer, info_x, tabs_y)?;
 
                 // Lyrics or Queue panel
                 let panel_y = tabs_y + 100.0;
                 let panel_h = 1080.0 - panel_y - 100.0;
                 match self.mode {
-                    FullscreenMode::Lyrics => self.render_lyrics_panel(ui, renderer, info_x, panel_y, 800.0, panel_h)?,
-                    FullscreenMode::Queue => self.render_queue_panel(ui, renderer, info_x, panel_y, 800.0, panel_h, player)?,
+                    FullscreenMode::Lyrics => self.render_lyrics_panel(renderer, info_x, panel_y, 800.0, panel_h)?,
+                    FullscreenMode::Queue => self.render_queue_panel(renderer, info_x, panel_y, 800.0, panel_h, player)?,
                 }
             }
 
             // Entry hint (Esc to exit)
             if self.idle_timer < 3.0 {
-                ui.draw_rect(gl, shader, 800.0, 50.0, 320.0, 60.0, [0.0, 0.0, 0.0, 0.8], 12.0);
-                ui.draw_text(gl, shader, "Press ESC to exit", 820.0, 70.0, 24.0, utils::YT_TEXT, "manrope_medium");
+                renderer.draw_rect( 800.0, 50.0, 320.0, 60.0, [0.0, 0.0, 0.0, 0.8], 12.0);
+                renderer.draw_text( "Press ESC to exit", 820.0, 70.0, 24.0, utils::YT_TEXT, "manrope_medium");
             }
         }
         Ok(())
@@ -575,11 +555,8 @@ impl super::Screen for NowPlayingFullscreenScreen {
 }
 
 impl NowPlayingFullscreenScreen {
-    fn render_ambient_glow(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        // Two radial gradients for ambient lighting
+    fn render_ambient_glow(&mut self, renderer: &mut Renderer) -> Result<()> {
+                // Two radial gradients for ambient lighting
         // This is a simplified version - real implementation would use shader effects
 
         // Warm glow bottom right
@@ -588,29 +565,26 @@ impl NowPlayingFullscreenScreen {
         let accent = self.artwork_palette.accent;
 
         // Layer 1: Background wash
-        ui.draw_rect(gl, shader, 0.0, 0.0, 1920.0, 1080.0,
+        renderer.draw_rect( 0.0, 0.0, 1920.0, 1080.0,
             [bg[0] * 0.9, bg[1] * 0.9, bg[2] * 0.9, 1.0], 0.0);
 
         // Layer 2: Accent glow (simplified as rect)
-        ui.draw_rect(gl, shader, 1200.0, 500.0, 800.0, 600.0,
+        renderer.draw_rect( 1200.0, 500.0, 800.0, 600.0,
             [accent[0] * 0.15, accent[1] * 0.15, accent[2] * 0.15, 0.3], 0.0);
 
         // Layer 3: Wash glow
-        ui.draw_rect(gl, shader, 200.0, 200.0, 600.0, 500.0,
+        renderer.draw_rect( 200.0, 200.0, 600.0, 500.0,
             [wash[0] * 0.2, wash[1] * 0.2, wash[2] * 0.2, 0.2], 0.0);
 
         Ok(())
     }
 
-    fn render_artwork_glow(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32, size: f32) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        // Glow behind artwork
+    fn render_artwork_glow(&mut self, renderer: &mut Renderer, x: f32, y: f32, size: f32) -> Result<()> {
+                // Glow behind artwork
         let accent = self.artwork_palette.accent;
         let glow_size = size * 1.4;
 
-        ui.draw_rect(gl, shader,
+        renderer.draw_rect(
             x - (glow_size - size) * 0.5,
             y - (glow_size - size) * 0.5,
             glow_size, glow_size,
@@ -619,56 +593,50 @@ impl NowPlayingFullscreenScreen {
         Ok(())
     }
 
-    fn render_controls(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32, player: &Player) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        let btn_size = 104.0;
+    fn render_controls(&mut self, renderer: &mut Renderer, x: f32, y: f32, player: &Player) -> Result<()> {
+                let btn_size = 104.0;
         let gap = 30.0;
 
         // Shuffle
         let shuffle_active = player.shuffle();
-        ui.draw_rect(gl, shader, x, y, btn_size, btn_size,
+        renderer.draw_rect( x, y, btn_size, btn_size,
             if shuffle_active { utils::YT_RED } else { utils::YT_SURFACE }, btn_size * 0.5);
-        ui.draw_text(gl, shader, "⇄", x + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
+        renderer.draw_text( "⇄", x + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
 
         // Previous
-        ui.draw_rect(gl, shader, x + btn_size + gap, y, btn_size, btn_size, utils::YT_SURFACE, btn_size * 0.5);
-        ui.draw_text(gl, shader, "⏮", x + btn_size + gap + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
+        renderer.draw_rect( x + btn_size + gap, y, btn_size, btn_size, utils::YT_SURFACE, btn_size * 0.5);
+        renderer.draw_text( "⏮", x + btn_size + gap + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
 
         // Play/Pause
         let play_size = 132.0;
-        let play_x = x + 2 * (btn_size + gap);
+        let play_x = x + 2.0 * (btn_size + gap);
         let play_y = y - (play_size - btn_size) * 0.5;
-        ui.draw_rect(gl, shader, play_x, play_y, play_size, play_size, utils::YT_TEXT, play_size * 0.5);
+        renderer.draw_rect( play_x, play_y, play_size, play_size, utils::YT_TEXT, play_size * 0.5);
         let icon = if player.is_playing() { "⏸" } else { "▶" };
-        ui.draw_text(gl, shader, icon, play_x + 40.0, play_y + 20.0, 72.0, utils::YT_BG, "icons");
+        renderer.draw_text( icon, play_x + 40.0, play_y + 20.0, 72.0, utils::YT_BG, "icons");
 
         // Next
         let next_x = play_x + play_size + gap;
-        ui.draw_rect(gl, shader, next_x, y, btn_size, btn_size, utils::YT_SURFACE, btn_size * 0.5);
-        ui.draw_text(gl, shader, "⏭", next_x + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
+        renderer.draw_rect( next_x, y, btn_size, btn_size, utils::YT_SURFACE, btn_size * 0.5);
+        renderer.draw_text( "⏭", next_x + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
 
         // Repeat
         let repeat_mode = player.repeat_mode();
         let repeat_active = repeat_mode != crate::player::RepeatMode::Off;
-        ui.draw_rect(gl, shader, next_x + btn_size + gap, y, btn_size, btn_size,
+        renderer.draw_rect( next_x + btn_size + gap, y, btn_size, btn_size,
             if repeat_active { utils::YT_RED } else { utils::YT_SURFACE }, btn_size * 0.5);
         let repeat_icon = match repeat_mode {
             crate::player::RepeatMode::One => "🔂",
             crate::player::RepeatMode::All => "🔁",
             _ => "🔁",
         };
-        ui.draw_text(gl, shader, repeat_icon, next_x + btn_size + gap + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
+        renderer.draw_text( repeat_icon, next_x + btn_size + gap + 30.0, y + 20.0, 58.0, utils::YT_TEXT, "icons");
 
         Ok(())
     }
 
-    fn render_mode_tabs(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        let tabs = [("Lyrics", FullscreenMode::Lyrics), ("Queue", FullscreenMode::Queue)];
+    fn render_mode_tabs(&mut self, renderer: &mut Renderer, x: f32, y: f32) -> Result<()> {
+                let tabs = [("Lyrics", FullscreenMode::Lyrics), ("Queue", FullscreenMode::Queue)];
         let tab_w = 140.0;
         let tab_h = 72.0;
 
@@ -678,18 +646,15 @@ impl NowPlayingFullscreenScreen {
             let bg = if active { [1.0, 1.0, 1.0, 0.14] } else { [1.0, 1.0, 1.0, 0.06] };
             let text_color = if active { utils::YT_TEXT } else { utils::YT_TEXT_SECONDARY };
 
-            ui.draw_rect(gl, shader, tab_x, y, tab_w, tab_h, bg, tab_h * 0.5);
-            ui.draw_text(gl, shader, label, tab_x + 20.0, y + 18.0, 26.0, text_color, "manrope_bold");
+            renderer.draw_rect( tab_x, y, tab_w, tab_h, bg, tab_h * 0.5);
+            renderer.draw_text( label, tab_x + 20.0, y + 18.0, 26.0, text_color, "manrope_bold");
         }
 
         Ok(())
     }
 
-    fn render_lyrics_panel(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        ui.draw_rect(gl, shader, x, y, w, h, [0.0, 0.0, 0.0, 0.4], 28.0);
+    fn render_lyrics_panel(&mut self, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
+                renderer.draw_rect( x, y, w, h, [0.0, 0.0, 0.0, 0.4], 28.0);
 
         if let Some(lyrics) = &self.lyrics {
             if let Some(lines) = &lyrics.lines {
@@ -702,28 +667,25 @@ impl NowPlayingFullscreenScreen {
                         } else {
                             utils::YT_TEXT_SECONDARY
                         };
-                        ui.draw_text(gl, shader, &line.text, x + 40.0, line_y, 34.0, color, "manrope_bold");
+                        renderer.draw_text( &line.text, x + 40.0, line_y, 34.0, color, "manrope_bold");
                     }
                 }
             } else {
-                ui.draw_text(gl, shader, "No lyrics available for this song.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
+                renderer.draw_text( "No lyrics available for this song.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
             }
         } else {
-            ui.draw_text(gl, shader, "Loading lyrics…", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
+            renderer.draw_text( "Loading lyrics…", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
         }
 
         Ok(())
     }
 
-    fn render_queue_panel(&self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32, player: &Player) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        let queue = player.queue();
+    fn render_queue_panel(&mut self, renderer: &mut Renderer, x: f32, y: f32, w: f32, h: f32, player: &Player) -> Result<()> {
+                let queue = player.queue();
         let current_idx = player.current_index();
 
         if queue.is_empty() {
-            ui.draw_text(gl, shader, "The queue is empty.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
+            renderer.draw_text( "The queue is empty.", x + 40.0, y + h * 0.5, 34.0, utils::YT_TEXT_SECONDARY, "manrope_bold");
             return Ok(());
         }
 
@@ -735,14 +697,14 @@ impl NowPlayingFullscreenScreen {
             let row_y = y + 20.0 + i as f32 * row_h;
 
             let bg = if i == current_idx { [0.2, 0.15, 0.2, 1.0] } else { utils::YT_SURFACE };
-            ui.draw_rect(gl, shader, x, row_y, w - 40.0, row_h - 10.0, bg, 12.0);
+            renderer.draw_rect( x, row_y, w - 40.0, row_h - 10.0, bg, 12.0);
 
-            let texture = renderer.texture_manager().get_or_load(&track.thumbnail_url)?;
-            ui.draw_rounded_image(gl, shader, texture, x + 16.0, row_y + 8.0, 64.0, 64.0, 14.0);
+            let texture = renderer.load_texture(&track.thumbnail_url)?;
+            renderer.draw_rounded_image( texture, x + 16.0, row_y + 8.0, 64.0, 64.0, 14.0);
 
             let prefix = if i == current_idx { "♪ " } else { &format!("{}. ", i + 1) };
-            ui.draw_text(gl, shader, &format!("{}{}", prefix, track.name), x + 100.0, row_y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
-            ui.draw_text(gl, shader, &track.artist, x + 100.0, row_y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &format!("{}{}", prefix, track.name), x + 100.0, row_y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( &track.artist, x + 100.0, row_y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
         }
 
         Ok(())

@@ -3,7 +3,9 @@
 use anyhow::Result;
 use glow::{Context, HasContext};
 use std::collections::HashMap;
-use crate::render::{ShaderProgram, TextureManager, Quad, TextMesh, TextVertex, ortho_matrix, translate_matrix, scale_matrix};
+use super::shaders::ShaderProgram;
+use super::textures::TextureManager;
+use super::geometry::{Quad, TextMesh, TextVertex, ortho_matrix, translate_matrix, scale_matrix};
 
 pub struct UiRenderer {
     quad: Quad,
@@ -65,7 +67,7 @@ impl UiRenderer {
 
         // For now, create a minimal texture
         let texture = unsafe {
-            let tex = gl.create_texture()?;
+            let tex = gl.create_texture().map_err(|e| anyhow::anyhow!(e))?;
             gl.bind_texture(glow::TEXTURE_2D, Some(tex));
             gl.tex_image_2d(
                 glow::TEXTURE_2D,
@@ -107,19 +109,19 @@ impl UiRenderer {
         color: [f32; 4],
         border_radius: f32,
     ) {
-        shader.use_program();
-        shader.set_mvp(&self.mvp_matrix);
+        shader.use_program(gl);
+        shader.set_mvp(gl, &self.mvp_matrix);
 
         // Create model matrix for this rect
         let mut model = self.mvp_matrix;
         translate_matrix(&mut model, x + width * 0.5, y + height * 0.5);
         scale_matrix(&mut model, width * 0.5, height * 0.5);
-        shader.set_mvp(&model);
+        shader.set_mvp(gl, &model);
 
-        shader.set_color(color);
-        shader.set_use_texture(false);
-        shader.set_border_radius(border_radius);
-        shader.set_resolution(width, height);
+        shader.set_color(gl, color);
+        shader.set_use_texture(gl, false);
+        shader.set_border_radius(gl, border_radius);
+        shader.set_resolution(gl, width, height);
 
         self.quad.draw(gl);
     }
@@ -135,18 +137,18 @@ impl UiRenderer {
         height: f32,
         color: [f32; 4],
     ) {
-        shader.use_program();
-        shader.set_mvp(&self.mvp_matrix);
+        shader.use_program(gl);
+        shader.set_mvp(gl, &self.mvp_matrix);
 
         let mut model = self.mvp_matrix;
         translate_matrix(&mut model, x + width * 0.5, y + height * 0.5);
         scale_matrix(&mut model, width * 0.5, height * 0.5);
-        shader.set_mvp(&model);
+        shader.set_mvp(gl, &model);
 
-        shader.set_color(color);
-        shader.set_use_texture(true);
-        shader.set_texture(0);
-        shader.set_border_radius(0.0);
+        shader.set_color(gl, color);
+        shader.set_use_texture(gl, true);
+        shader.set_texture(gl, 0);
+        shader.set_border_radius(gl, 0.0);
 
         unsafe {
             gl.active_texture(glow::TEXTURE0);
@@ -169,23 +171,23 @@ impl UiRenderer {
     ) {
         // Check cache first
         let cache_key = format!("{}:{}:{}", font_id, font_size, text);
-        if let Some(cached) = self.text_cache.get(&cache_key) {
-            self.draw_cached_text(gl, shader, cached, x, y, color);
-            return;
+        if !self.text_cache.contains_key(&cache_key) {
+            // Build text vertices (simplified - real implementation would use font atlas)
+            let vertices = self.build_text_vertices(text, x, y, font_size, color, font_id);
+
+            if !vertices.is_empty() {
+                let width = vertices.iter().map(|v| v.position[0]).fold(0.0, f32::max) - x;
+                let height = font_size * 1.2;
+
+                self.text_mesh.update(gl, &vertices);
+                let cached = CachedText { vertices, width, height };
+                self.text_cache.insert(cache_key.clone(), cached);
+            }
         }
 
-        // Build text vertices (simplified - real implementation would use font atlas)
-        let vertices = self.build_text_vertices(text, x, y, font_size, color, font_id);
-
-        if !vertices.is_empty() {
-            let width = vertices.iter().map(|v| v.position[0]).fold(0.0, f32::max) - x;
-            let height = font_size * 1.2;
-
-            self.text_mesh.update(gl, &vertices);
-            let cached = CachedText { vertices, width, height };
-            self.text_cache.insert(cache_key, cached);
-
-            self.draw_cached_text(gl, shader, self.text_cache.get(&cache_key).unwrap(), x, y, color);
+        if let Some(cached) = self.text_cache.get(&cache_key) {
+            let cached = CachedText { vertices: cached.vertices.clone(), width: cached.width, height: cached.height };
+            self.draw_cached_text(gl, shader, &cached, x, y, color);
         }
     }
 
@@ -237,11 +239,11 @@ impl UiRenderer {
         y: f32,
         color: [f32; 4],
     ) {
-        shader.use_program();
-        shader.set_mvp(&self.mvp_matrix);
-        shader.set_use_texture(true);
-        shader.set_texture(0);
-        shader.set_border_radius(0.0);
+        shader.use_program(gl);
+        shader.set_mvp(gl, &self.mvp_matrix);
+        shader.set_use_texture(gl, true);
+        shader.set_texture(gl, 0);
+        shader.set_border_radius(gl, 0.0);
 
         // Use default font atlas texture
         if let Some(atlas) = self.font_atlases.get("manrope_medium") {
@@ -266,19 +268,19 @@ impl UiRenderer {
         height: f32,
         border_radius: f32,
     ) {
-        shader.use_program();
-        shader.set_mvp(&self.mvp_matrix);
+        shader.use_program(gl);
+        shader.set_mvp(gl, &self.mvp_matrix);
 
         let mut model = self.mvp_matrix;
         translate_matrix(&mut model, x + width * 0.5, y + height * 0.5);
         scale_matrix(&mut model, width * 0.5, height * 0.5);
-        shader.set_mvp(&model);
+        shader.set_mvp(gl, &model);
 
-        shader.set_color([1.0, 1.0, 1.0, 1.0]);
-        shader.set_use_texture(true);
-        shader.set_texture(0);
-        shader.set_border_radius(border_radius);
-        shader.set_resolution(width, height);
+        shader.set_color(gl, [1.0, 1.0, 1.0, 1.0]);
+        shader.set_use_texture(gl, true);
+        shader.set_texture(gl, 0);
+        shader.set_border_radius(gl, border_radius);
+        shader.set_resolution(gl, width, height);
 
         unsafe {
             gl.active_texture(glow::TEXTURE0);
@@ -365,7 +367,7 @@ impl UiRenderer {
         let art_radius = if is_artist { art_size * 0.5 } else { 24.0 };
 
         // Load artwork
-        let texture = texture_mgr.get_or_load(image_url)?;
+        let texture = texture_mgr.get_or_load(gl, image_url)?;
 
         // Draw artwork
         self.draw_rounded_image(gl, shader, texture, x, y, art_size, art_size, art_radius);
@@ -421,7 +423,7 @@ impl UiRenderer {
 
         // Thumbnail
         let thumb_size = 84.0;
-        let texture = texture_mgr.get_or_load(image_url)?;
+        let texture = texture_mgr.get_or_load(gl, image_url)?;
         self.draw_rounded_image(gl, shader, texture, x + 16.0, y + (height - thumb_size) * 0.5, thumb_size, thumb_size, 14.0);
 
         // Index or playing indicator

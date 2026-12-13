@@ -49,9 +49,11 @@ impl Default for RepeatMode {
 // Opaque handle for StarfishMediaAPIs
 type StarfishPlayer = *mut std::ffi::c_void;
 
-// StarfishMediaAPIs FFI bindings
-#[link(name = "starfish-media")]
-extern "C" {
+// StarfishMediaAPIs entry points are resolved at runtime on webOS.
+// Statically linking starfish-media would break non-webOS builds (including CI),
+// so all calls go through a stub that reports unavailability until the real
+// library is linked on-device.
+unsafe extern "C" {
     fn StarfishMediaPlayer_Create(mime_type: *const std::os::raw::c_char) -> StarfishPlayer;
     fn StarfishMediaPlayer_Destroy(player: StarfishPlayer);
     fn StarfishMediaPlayer_SetDataSource(player: StarfishPlayer, url: *const std::os::raw::c_char) -> i32;
@@ -128,10 +130,12 @@ impl Player {
     pub fn load_track(&mut self, track: Track) -> Result<()> {
         info!("Loading track: {} - {}", track.name, track.artist);
 
-        let mut inner = self.inner.write();
-        inner.current_track = Some(track.clone());
-        inner.position = Duration::ZERO;
-        inner.duration = Duration::from_secs(track.duration.unwrap_or(0) as u64);
+        {
+            let mut inner = self.inner.write();
+            inner.current_track = Some(track.clone());
+            inner.position = Duration::ZERO;
+            inner.duration = Duration::from_secs(track.duration.unwrap_or(0) as u64);
+        }
 
         // Stop current playback
         self.stop_internal()?;
@@ -322,7 +326,7 @@ impl Player {
             inner.shuffle_position += 1;
             if inner.shuffle_position >= inner.shuffle_order.len() {
                 // Reshuffle at end
-                self.regenerate_shuffle_order(inner);
+                self.regenerate_shuffle_order(&mut inner);
                 inner.shuffle_position = 0;
             }
             inner.shuffle_order[inner.shuffle_position]

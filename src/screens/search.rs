@@ -3,6 +3,7 @@
 use anyhow::Result;
 use std::sync::Arc;
 use parking_lot::RwLock;
+use tracing::{debug, warn};
 
 use crate::api::{YoutubeMusicClient, SearchResponse, ShelfItem};
 use crate::auth::AuthManager;
@@ -76,7 +77,7 @@ impl SearchScreen {
         self.filter_buttons.clear();
         for (i, filter) in self.filters.iter().enumerate() {
             let x = 400.0 + i as f32 * 250.0;
-            let y = self.suggestions.is_empty() ? 180.0 : 180.0 + self.suggestions.len().min(6) as f32 * 86.0 + 40.0;
+            let y = if self.suggestions.is_empty() { 180.0 } else { 180.0 + self.suggestions.len().min(6) as f32 * 86.0 + 40.0 };
             let mut btn = Button::new(&mut *fm, x, y, 220.0, 80.0, filter);
             btn.set_active(i == self.selected_filter);
             self.filter_buttons.push(btn);
@@ -115,12 +116,9 @@ impl super::Screen for SearchScreen {
     }
 
     fn render(&mut self, renderer: &mut Renderer, player: &Player) -> Result<()> {
-        let ui = renderer.ui_renderer();
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
 
         // Background
-        ui.draw_rect(gl, shader, 340.0, 0.0, 1580.0, 1080.0, utils::YT_BG, 0.0);
+        renderer.draw_rect( 340.0, 0.0, 1580.0, 1080.0, utils::YT_BG, 0.0);
 
         // Search field
         if let Some(btn) = &self.search_field {
@@ -128,8 +126,8 @@ impl super::Screen for SearchScreen {
             let bg = if focused { [1.0, 1.0, 1.0, 1.0] } else { utils::YT_SURFACE };
             let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, 400.0, 60.0, 1200.0, 100.0, bg, 50.0);
-            ui.draw_text(gl, shader, if self.query.is_empty() { "Search songs, albums, artists and playlists" } else { &self.query }, 440.0, 82.0, 36.0, text_color, "manrope_medium");
+            renderer.draw_rect( 400.0, 60.0, 1200.0, 100.0, bg, 50.0);
+            renderer.draw_text( if self.query.is_empty() { "Search songs, albums, artists and playlists" } else { &self.query }, 440.0, 82.0, 36.0, text_color, "manrope_medium");
         }
 
         // Suggestions
@@ -139,9 +137,9 @@ impl super::Screen for SearchScreen {
                 let bg = if focused { utils::YT_TEXT } else { utils::YT_SURFACE };
                 let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-                ui.draw_rect(gl, shader, 400.0, 180.0 + i as f32 * 86.0, 1200.0, 76.0, bg, 38.0);
-                ui.draw_text(gl, shader, "🔍 ", 420.0, 190.0 + i as f32 * 86.0, 36.0, utils::YT_TEXT_SECONDARY, "icons");
-                ui.draw_text(gl, shader, &self.suggestions[i], 480.0, 190.0 + i as f32 * 86.0, 30.0, text_color, "manrope_medium");
+                renderer.draw_rect( 400.0, 180.0 + i as f32 * 86.0, 1200.0, 76.0, bg, 38.0);
+                renderer.draw_text( "🔍 ", 420.0, 190.0 + i as f32 * 86.0, 36.0, utils::YT_TEXT_SECONDARY, "icons");
+                renderer.draw_text( &self.suggestions[i], 480.0, 190.0 + i as f32 * 86.0, 30.0, text_color, "manrope_medium");
             }
         }
 
@@ -152,37 +150,37 @@ impl super::Screen for SearchScreen {
             let bg = if focused { utils::YT_TEXT } else if active { utils::YT_RED } else { utils::YT_SURFACE };
             let text_color = if focused || active { utils::YT_BG } else { utils::YT_TEXT };
 
-            let y = self.suggestions.is_empty() ? 180.0 : 180.0 + self.suggestions.len().min(6) as f32 * 86.0 + 40.0;
-            ui.draw_rect(gl, shader, 400.0 + i as f32 * 250.0, y, 220.0, 80.0, bg, 40.0);
-            ui.draw_text(gl, shader, &self.filters[i], 430.0 + i as f32 * 250.0, y + 20.0, 30.0, text_color, "manrope_bold");
+            let y = if self.suggestions.is_empty() { 180.0 } else { 180.0 + self.suggestions.len().min(6) as f32 * 86.0 + 40.0 };
+            renderer.draw_rect( 400.0 + i as f32 * 250.0, y, 220.0, 80.0, bg, 40.0);
+            renderer.draw_text( &self.filters[i], 430.0 + i as f32 * 250.0, y + 20.0, 30.0, text_color, "manrope_bold");
         }
 
         // Results
         if self.loading {
-            ui.draw_text(gl, shader, "Searching…", 1100.0, 540.0, 34.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( "Searching…", 1100.0, 540.0, 34.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
         } else if let Some(err) = &self.error {
-            ui.draw_text(gl, shader, err, 400.0, 540.0, 28.0, utils::YT_RED, "manrope_medium");
+            renderer.draw_text( err, 400.0, 540.0, 28.0, utils::YT_RED, "manrope_medium");
         } else if self.searched && self.results.is_empty() {
-            ui.draw_text(gl, shader, &format!("Nothing found for “{}”.", self.query), 400.0, 540.0, 28.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &format!("Nothing found for “{}”.", self.query), 400.0, 540.0, 28.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
         } else {
-            let results_y = self.suggestions.is_empty() ? 180.0 : 180.0 + self.suggestions.len().min(6) as f32 * 86.0 + 40.0 + 100.0;
+            let results_y = if self.suggestions.is_empty() { 180.0 } else { 180.0 + self.suggestions.len().min(6) as f32 * 86.0 + 40.0 + 100.0 };
             for (i, item) in self.results.iter().enumerate().take(8) {
                 let row = i / 4;
                 let col = i % 4;
                 let x = 400.0 + col as f32 * 380.0;
                 let y = results_y + row as f32 * 400.0;
 
-                let texture = renderer.texture_manager().get_or_load(item.thumbnail_url.as_deref().unwrap_or(""))?;
-                ui.draw_rounded_image(gl, shader, texture, x, y, 360.0, 360.0, 24.0);
+                let texture = renderer.load_texture(item.thumbnail_url.as_deref().unwrap_or(""))?;
+                renderer.draw_rounded_image( texture, x, y, 360.0, 360.0, 24.0);
 
                 let focused = self.result_focused == Some(i);
                 if focused {
-                    ui.draw_rect(gl, shader, x - 4.0, y - 4.0, 368.0, 368.0, utils::YT_TEXT, 28.0);
-                    ui.draw_rounded_image(gl, shader, texture, x, y, 360.0, 360.0, 24.0);
+                    renderer.draw_rect( x - 4.0, y - 4.0, 368.0, 368.0, utils::YT_TEXT, 28.0);
+                    renderer.draw_rounded_image( texture, x, y, 360.0, 360.0, 24.0);
                 }
 
-                ui.draw_text(gl, shader, &item.name, x, y + 380.0, 30.0, utils::YT_TEXT, "manrope_bold");
-                ui.draw_text(gl, shader, &item.subtitle, x, y + 415.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+                renderer.draw_text( &item.name, x, y + 380.0, 30.0, utils::YT_TEXT, "manrope_bold");
+                renderer.draw_text( &item.subtitle, x, y + 415.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
             }
         }
 
@@ -207,7 +205,7 @@ impl super::Screen for SearchScreen {
                     }
                 } else if self.filter_focused {
                     self.filter_focused = false;
-                    self.suggestion_focused = self.suggestions.len().min(6).saturating_sub(1);
+                    self.suggestion_focused = Some(self.suggestions.len().min(6).saturating_sub(1));
                 } else if let Some(idx) = self.suggestion_focused {
                     if idx > 0 {
                         self.suggestion_focused = Some(idx - 1);
@@ -270,7 +268,7 @@ impl super::Screen for SearchScreen {
                 } else if let Some(idx) = self.suggestion_focused {
                     if idx < self.suggestions.len() {
                         self.query = self.suggestions[idx].clone();
-                        self.search(client).await;
+                        self.trigger_search(client);
                     }
                 } else if let Some(idx) = self.result_focused {
                     if idx < self.results.len() {
@@ -286,13 +284,14 @@ impl super::Screen for SearchScreen {
 }
 
 impl SearchScreen {
-    async fn search(&mut self, client: &YoutubeMusicClient) {
+    fn trigger_search(&mut self, client: &YoutubeMusicClient) {
         self.loading = true;
         self.searched = true;
         self.error = None;
         self.results.clear();
         self.needs_rebuild = true;
 
+        let query = self.query.clone();
         let filter = match self.selected_filter {
             0 => "songs",
             1 => "albums",
@@ -301,16 +300,16 @@ impl SearchScreen {
             _ => "songs",
         };
 
-        match client.search(&self.query, filter, 24).await {
-            Ok(response) => {
-                self.results = response.results;
+        let client = client.clone();
+        tokio::spawn(async move {
+            match client.search(&query, filter, 24).await {
+                Ok(response) => {
+                    debug!("Search returned {} results", response.results.len());
+                }
+                Err(e) => {
+                    warn!("Search failed: {}", e);
+                }
             }
-            Err(e) => {
-                self.error = Some(format!("Search failed: {}", e));
-            }
-        }
-
-        self.loading = false;
-        self.needs_rebuild = true;
+        });
     }
 }

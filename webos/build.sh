@@ -38,19 +38,20 @@ export CXX="${TARGET}-g++"
 export AR="${TARGET}-ar"
 export RANLIB="${TARGET}-ranlib"
 
-# Rust target for webOS
-rustup target add aarch64-unknown-linux-gnu
-
-# Build the Rust application
-echo -e "${GREEN}Building Rust application...${NC}"
-cargo build --release --target aarch64-unknown-linux-gnu
+# Use pre-built binary from CI if present; otherwise build
+BINARY="target/aarch64-unknown-linux-gnu/release/youtube-music-xd"
+if [ ! -f "$BINARY" ]; then
+    rustup target add aarch64-unknown-linux-gnu
+    echo -e "${GREEN}Building Rust application...${NC}"
+    cargo build --release --target aarch64-unknown-linux-gnu
+fi
 
 # Create build directory structure
 mkdir -p "$BUILD_DIR/usr/palm/applications/$APP_ID"
 mkdir -p "$BUILD_DIR/usr/palm/services/$APP_ID.service"
 
 # Copy binary
-cp "target/aarch64-unknown-linux-gnu/release/youtube-music-xd" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
+cp "$BINARY" "$BUILD_DIR/usr/palm/applications/$APP_ID/"
 
 # Copy appinfo.json
 cp "webos/appinfo.json" "$BUILD_DIR/usr/palm/applications/$APP_ID/"

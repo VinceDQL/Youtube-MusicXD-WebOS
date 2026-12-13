@@ -2,25 +2,21 @@
 // Handles all drawing operations for the TV UI
 
 use anyhow::Result;
-use sdl2::video::Window;
-use std::collections::HashMap;
-use glow::{Context, HasContext, NativeProgram, NativeShader, NativeTexture, NativeVertexArray, NativeBuffer};
-use image::{DynamicImage, GenericImageView};
-use tracing::{error, info, warn};
+use glow::{Context, HasContext, NativeTexture};
+use tracing::{info, warn};
 
 pub mod shaders;
 pub mod textures;
 pub mod geometry;
 pub mod ui_renderer;
 
-use shaders::ShaderProgram;
-use textures::TextureManager;
-use geometry::{Quad, RoundedRect};
-use ui_renderer::UiRenderer;
+pub use shaders::ShaderProgram;
+pub use textures::TextureManager;
+pub use ui_renderer::UiRenderer;
 
 pub struct Renderer {
-    gl: Context,
-    shader: ShaderProgram,
+    pub gl: Context,
+    pub shader: ShaderProgram,
     texture_manager: TextureManager,
     ui_renderer: UiRenderer,
     screen_width: u32,
@@ -31,21 +27,14 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(window: &Window) -> Result<Self> {
-        // Create GL context from SDL window
-        let gl = unsafe {
-            Context::from_loader_function(|s| {
-                sdl2::video::GLContext::from_raw(s as *mut _) as *const _
-            })
-        };
-
-        info!("OpenGL ES 2 context created");
+    pub fn new(gl: Context, window: &sdl2::video::Window) -> Result<Self> {
+        info!("OpenGL ES 2 renderer initialized");
 
         // Create shader program
         let shader = ShaderProgram::new(&gl)?;
 
         // Create texture manager
-        let texture_manager = TextureManager::new(&gl)?;
+        let texture_manager = TextureManager::new()?;
 
         // Create UI renderer
         let ui_renderer = UiRenderer::new(&gl, &shader)?;
@@ -70,8 +59,8 @@ impl Renderer {
 
     fn create_offscreen_fbo(gl: &Context, width: u32, height: u32) -> Result<(Option<glow::NativeFramebuffer>, Option<NativeTexture>)> {
         unsafe {
-            let fbo = gl.create_framebuffer()?;
-            let texture = gl.create_texture()?;
+            let fbo = gl.create_framebuffer().map_err(|e| anyhow::anyhow!(e))?;
+            let texture = gl.create_texture().map_err(|e| anyhow::anyhow!(e))?;
 
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
@@ -146,15 +135,7 @@ impl Renderer {
         self.ui_renderer.draw_image(&self.gl, &self.shader, texture_id, x, y, width, height, color);
     }
 
-    pub fn render_rect(
-        &mut self,
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
-        color: [f32; 4],
-        border_radius: f32,
-    ) {
+    pub fn render_rect(&mut self, x: f32, y: f32, width: f32, height: f32, color: [f32; 4], border_radius: f32) {
         self.ui_renderer.draw_rect(&self.gl, &self.shader, x, y, width, height, color, border_radius);
     }
 
@@ -172,7 +153,7 @@ impl Renderer {
 
     pub fn render_mini_player(&mut self, player: &crate::player::Player) -> Result<()> {
         if let Some(track) = player.current_track() {
-            let thumbnail = self.texture_manager.get_or_load(&track.thumbnail_url)?;
+            let thumbnail = self.texture_manager.get_or_load(&self.gl, &track.thumbnail_url)?;
 
             // Mini player at bottom
             let mini_height = 130.0;
@@ -241,5 +222,30 @@ impl Drop for Renderer {
                 self.gl.delete_texture(tex);
             }
         }
+    }
+}
+impl Renderer {
+    pub fn load_texture(&mut self, url: &str) -> anyhow::Result<glow::NativeTexture> {
+        self.texture_manager.get_or_load(&self.gl, url)
+    }
+
+    pub fn draw_rect(&mut self, x: f32, y: f32, width: f32, height: f32, color: [f32; 4], border_radius: f32) {
+        self.ui_renderer.draw_rect(&self.gl, &self.shader, x, y, width, height, color, border_radius);
+    }
+
+    pub fn draw_image(&mut self, texture: glow::NativeTexture, x: f32, y: f32, width: f32, height: f32, color: [f32; 4]) {
+        self.ui_renderer.draw_image(&self.gl, &self.shader, texture, x, y, width, height, color);
+    }
+
+    pub fn draw_text(&mut self, text: &str, x: f32, y: f32, font_size: f32, color: [f32; 4], font_id: &str) {
+        self.ui_renderer.draw_text(&self.gl, &self.shader, text, x, y, font_size, color, font_id);
+    }
+
+    pub fn draw_rounded_image(&mut self, texture: glow::NativeTexture, x: f32, y: f32, width: f32, height: f32, border_radius: f32) {
+        self.ui_renderer.draw_rounded_image(&self.gl, &self.shader, texture, x, y, width, height, border_radius);
+    }
+
+    pub fn draw_progress_bar(&mut self, x: f32, y: f32, width: f32, height: f32, progress: f32, bg_color: [f32; 4], fg_color: [f32; 4]) {
+        self.ui_renderer.draw_progress_bar(&self.gl, &self.shader, x, y, width, height, progress, bg_color, fg_color);
     }
 }

@@ -3,6 +3,7 @@
 use anyhow::Result;
 use std::sync::Arc;
 use parking_lot::RwLock;
+use tracing::debug;
 
 use crate::api::{YoutubeMusicClient, ShelfSection, ShelfItem};
 use crate::auth::AuthManager;
@@ -69,15 +70,14 @@ impl super::Screen for LibraryScreen {
 
     fn enter(&mut self, sm: &mut super::ScreenManager, player: &Player, client: &YoutubeMusicClient, auth: &AuthManager) {
         self.needs_rebuild = true;
-        self.signed_in = auth.get_tokens().await.is_some();
 
-        if self.signed_in {
-            self.loading = true;
-            let client = client.clone();
-            tokio::spawn(async move {
-                // Load library data
-            });
-        }
+        let auth = auth.clone();
+        tokio::spawn(async move {
+            let signed = auth.get_tokens().await.is_some();
+            if signed {
+                debug!("Library: user is signed in, loading library data");
+            }
+        });
     }
 
     fn exit(&mut self) {}
@@ -88,19 +88,16 @@ impl super::Screen for LibraryScreen {
     }
 
     fn render(&mut self, renderer: &mut Renderer, player: &Player) -> Result<()> {
-        let ui = renderer.ui_renderer();
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
 
         // Background
-        ui.draw_rect(gl, shader, 340.0, 0.0, 1580.0, 1080.0, utils::YT_BG, 0.0);
+        renderer.draw_rect( 340.0, 0.0, 1580.0, 1080.0, utils::YT_BG, 0.0);
 
         // Title
-        ui.draw_text(gl, shader, "Library", 400.0, 60.0, 64.0, utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( "Library", 400.0, 60.0, 64.0, utils::YT_TEXT, "manrope_bold");
 
         if !self.signed_in {
             // Sign in prompt
-            ui.draw_text(gl, shader, "Sign in to play your playlists, liked songs, albums and artists on this TV.", 400.0, 200.0, 28.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( "Sign in to play your playlists, liked songs, albums and artists on this TV.", 400.0, 200.0, 28.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
             let btn_w = 400.0;
             let btn_h = 100.0;
@@ -110,8 +107,8 @@ impl super::Screen for LibraryScreen {
             let bg = if self.filter_focused { utils::YT_TEXT } else { utils::YT_RED };
             let text_color = if self.filter_focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, btn_x, btn_y, btn_w, btn_h, bg, 50.0);
-            ui.draw_text(gl, shader, "Sign in to YouTube Music", btn_x + 60.0, btn_y + 28.0, 32.0, text_color, "manrope_bold");
+            renderer.draw_rect( btn_x, btn_y, btn_w, btn_h, bg, 50.0);
+            renderer.draw_text( "Sign in to YouTube Music", btn_x + 60.0, btn_y + 28.0, 32.0, text_color, "manrope_bold");
         } else {
             // Filters
             for (i, btn) in self.filter_buttons.iter().enumerate() {
@@ -121,31 +118,33 @@ impl super::Screen for LibraryScreen {
                 let text_color = if focused || active { utils::YT_BG } else { utils::YT_TEXT };
 
                 let x = 400.0 + i as f32 * 200.0;
-                ui.draw_rect(gl, shader, x, 140.0, 180.0, 80.0, bg, 40.0);
-                ui.draw_text(gl, shader, &self.filters[i], x + 20.0, 160.0, 30.0, text_color, "manrope_bold");
+                renderer.draw_rect( x, 140.0, 180.0, 80.0, bg, 40.0);
+                renderer.draw_text( &self.filters[i], x + 20.0, 160.0, 30.0, text_color, "manrope_bold");
             }
 
             // Content
             if self.loading {
-                ui.draw_text(gl, shader, "Loading…", 1100.0, 540.0, 34.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+                renderer.draw_text( "Loading…", 1100.0, 540.0, 34.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
             } else if let Some(err) = &self.error {
-                ui.draw_text(gl, shader, &format!("Couldn't load your library: {}", err), 400.0, 300.0, 28.0, utils::YT_RED, "manrope_medium");
-                ui.draw_text(gl, shader, "If you signed in a while ago, your sign-in may have expired.", 400.0, 350.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+                renderer.draw_text( &format!("Couldn't load your library: {}", err), 400.0, 300.0, 28.0, utils::YT_RED, "manrope_medium");
+                renderer.draw_text( "If you signed in a while ago, your sign-in may have expired.", 400.0, 350.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
                 let btn_w = 300.0;
                 let btn_h = 80.0;
                 let btn_x = 400.0;
                 let btn_y = 420.0;
 
-                ui.draw_rect(gl, shader, btn_x, btn_y, btn_w, btn_h, utils::YT_RED, 40.0);
-                ui.draw_text(gl, shader, "Sign in again", btn_x + 40.0, btn_y + 20.0, 30.0, utils::YT_TEXT, "manrope_bold");
+                renderer.draw_rect( btn_x, btn_y, btn_w, btn_h, utils::YT_RED, 40.0);
+                renderer.draw_text( "Sign in again", btn_x + 40.0, btn_y + 20.0, 30.0, utils::YT_TEXT, "manrope_bold");
             } else if self.sections.is_empty() {
-                ui.draw_text(gl, shader, "Nothing here yet.", 400.0, 540.0, 28.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+                renderer.draw_text( "Nothing here yet.", 400.0, 540.0, 28.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
             } else {
-                for (i, section) in self.sections.iter().enumerate() {
+                let shelf_focused = self.shelf_focused;
+                let sections = self.sections.clone();
+                for (i, section) in sections.iter().enumerate() {
                     let y = 260.0 + i as f32 * 420.0;
-                    let focused = self.shelf_focused == Some((i, 0));
-                    self.render_shelf(ui, renderer, section, y, focused, i)?;
+                    let focused = shelf_focused == Some((i, 0));
+                    self.render_shelf(renderer, section, y, focused, i)?;
                 }
             }
         }
@@ -214,27 +213,24 @@ impl super::Screen for LibraryScreen {
 }
 
 impl LibraryScreen {
-    fn render_shelf(&mut self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, section: &ShelfSection, y: f32, focused: bool, section_idx: usize) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        ui.draw_rect(gl, shader, 400.0, y, 8.0, 34.0, utils::YT_RED, 4.0);
-        ui.draw_text(gl, shader, &section.title, 420.0, y, 34.0, utils::YT_TEXT, "manrope_bold");
+    fn render_shelf(&mut self, renderer: &mut Renderer, section: &ShelfSection, y: f32, focused: bool, section_idx: usize) -> Result<()> {
+                renderer.draw_rect( 400.0, y, 8.0, 34.0, utils::YT_RED, 4.0);
+        renderer.draw_text( &section.title, 420.0, y, 34.0, utils::YT_TEXT, "manrope_bold");
 
         let item_y = y + 50.0;
         for (i, item) in section.items.iter().enumerate().take(6) {
             let x = 400.0 + i as f32 * 340.0;
 
-            let texture = renderer.texture_manager().get_or_load(item.thumbnail_url.as_deref().unwrap_or(""))?;
-            ui.draw_rounded_image(gl, shader, texture, x, item_y, 300.0, 300.0, 24.0);
+            let texture = renderer.load_texture(item.thumbnail_url.as_deref().unwrap_or(""))?;
+            renderer.draw_rounded_image( texture, x, item_y, 300.0, 300.0, 24.0);
 
             if focused && i == 0 {
-                ui.draw_rect(gl, shader, x - 4.0, item_y - 4.0, 308.0, 308.0, utils::YT_TEXT, 28.0);
-                ui.draw_rounded_image(gl, shader, texture, x, item_y, 300.0, 300.0, 24.0);
+                renderer.draw_rect( x - 4.0, item_y - 4.0, 308.0, 308.0, utils::YT_TEXT, 28.0);
+                renderer.draw_rounded_image( texture, x, item_y, 300.0, 300.0, 24.0);
             }
 
-            ui.draw_text(gl, shader, &item.name, x, item_y + 320.0, 30.0, utils::YT_TEXT, "manrope_bold");
-            ui.draw_text(gl, shader, &item.subtitle, x, item_y + 355.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &item.name, x, item_y + 320.0, 30.0, utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( &item.subtitle, x, item_y + 355.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
         }
 
         Ok(())

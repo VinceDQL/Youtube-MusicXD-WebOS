@@ -1,14 +1,14 @@
-// YouTube Music API client using innertube-rs / rustypipe
+// YouTube Music InnerTube API client
 // Handles all communication with YouTube Music InnerTube API
 
 use anyhow::Result;
-use reqwest::{Client, ClientBuilder, CookieStore, Url};
+use reqwest::{Client, ClientBuilder};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error};
 
 use crate::auth::AuthTokens;
 
@@ -114,6 +114,7 @@ pub struct StreamResponse {
     pub client: String,
 }
 
+#[derive(Clone)]
 pub struct YoutubeMusicClient {
     http_client: Client,
     base_url: String,
@@ -130,6 +131,7 @@ struct CachedResponse {
     expires_at: std::time::Instant,
 }
 
+#[derive(Clone)]
 struct PoTokenGenerator {
     // Would integrate with bgutils-rs for PO token generation
     // For now, placeholder
@@ -143,7 +145,6 @@ impl YoutubeMusicClient {
             .cookie_provider(Arc::new(cookie_store))
             .timeout(Duration::from_secs(30))
             .gzip(true)
-            .brotli(true)
             .build()?;
 
         // Default InnerTube configuration

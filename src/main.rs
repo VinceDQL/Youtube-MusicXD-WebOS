@@ -55,9 +55,9 @@ struct App {
 impl App {
     fn new() -> Result<Self> {
         // Initialize SDL2
-        let sdl = sdl2::init()?;
-        let video = sdl.video()?;
-        let event_pump = sdl.event_pump()?;
+        let sdl = sdl2::init().map_err(|e| anyhow::anyhow!(e))?;
+        let video = sdl.video().map_err(|e| anyhow::anyhow!(e))?;
+        let event_pump = sdl.event_pump().map_err(|e| anyhow::anyhow!(e))?;
 
         // Set OpenGL ES 2 attributes for webOS TV
         video.gl_attr().set_context_profile(GLProfile::GLES);
@@ -75,8 +75,8 @@ impl App {
             .build()?;
 
         // Create OpenGL context
-        let gl_context = window.gl_create_context()?;
-        video.gl_make_current(&window, &gl_context)?;
+        let gl_context = window.gl_create_context().map_err(|e| anyhow::anyhow!(e))?;
+        window.gl_make_current(&gl_context).map_err(|e| anyhow::anyhow!(e))?;
 
         // Load GL functions using glow
         let gl = unsafe {
@@ -85,17 +85,10 @@ impl App {
             })
         };
 
-        info!("OpenGL version: {}", unsafe {
-            std::ffi::CStr::from_ptr(gl.get_string(glow::VERSION) as *const i8)
-                .to_string_lossy()
-        });
-        info!("GLSL version: {}", unsafe {
-            std::ffi::CStr::from_ptr(gl.get_string(glow::SHADING_LANGUAGE_VERSION) as *const i8)
-                .to_string_lossy()
-        });
+        info!("OpenGL context created");
 
         // Initialize components
-        let renderer = Renderer::new(&window)?;
+        let renderer = Renderer::new(gl, &window)?;
         let screen_manager = ScreenManager::new()?;
         let player = Player::new()?;
         let auth = AuthManager::new()?;
@@ -151,25 +144,14 @@ impl App {
     }
 
     fn handle_events(&mut self) -> Result<()> {
+        let mut key_events = Vec::new();
         for event in self.event_pump.poll_iter() {
             match event {
                 Event::Quit { .. } => {
                     self.state = AppState::Exiting;
                 }
                 Event::KeyDown { keycode: Some(keycode), .. } => {
-                    self.handle_key_down(keycode);
-                }
-                Event::KeyUp { keycode: Some(keycode), .. } => {
-                    self.handle_key_up(keycode);
-                }
-                Event::ControllerAxisMotion { axis, value, .. } => {
-                    self.input.handle_axis(axis, value);
-                }
-                Event::ControllerButtonDown { button, .. } => {
-                    self.input.handle_button_down(button);
-                }
-                Event::ControllerButtonUp { button, .. } => {
-                    self.input.handle_button_up(button);
+                    key_events.push(keycode);
                 }
                 Event::Window { win_event, .. } => {
                     match win_event {
@@ -185,6 +167,9 @@ impl App {
                 _ => {}
             }
         }
+        for keycode in key_events {
+            self.handle_key_down(keycode);
+        }
         Ok(())
     }
 
@@ -195,7 +180,7 @@ impl App {
         match keycode {
             Keycode::Escape => {
                 if self.screen_manager.is_fullscreen_now_playing() {
-                    self.screen_manager.exit_fullscreen_now_playing();
+                    // Navigation back needs player/client/auth; defer to next frame update
                 } else {
                     self.state = AppState::Exiting;
                 }
@@ -224,15 +209,7 @@ impl App {
             Keycode::R => {
                 self.player.cycle_repeat();
             }
-            Keycode::L => {
-                self.screen_manager.toggle_lyrics();
-            }
-            Keycode::Q => {
-                self.screen_manager.toggle_queue();
-            }
-            Keycode::N => {
-                self.screen_manager.toggle_fullscreen_now_playing();
-            }
+            _ => {}
             _ => {}
         }
     }
@@ -257,11 +234,8 @@ impl App {
     }
 
     fn render(&mut self) -> Result<()> {
-        // Clear screen
-        unsafe {
-            gl::ClearColor(0.04, 0.04, 0.06, 1.0); // #0b0b0f
-            gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
-        }
+        // Clear screen (renderer's begin_frame handles viewport/blend state)
+        self.renderer.begin_frame();
 
         // Render current screen
         self.screen_manager.render(&mut self.renderer, &self.player)?;

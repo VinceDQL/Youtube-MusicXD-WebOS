@@ -5,7 +5,8 @@ use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::collections::HashMap;
 use walkdir::WalkDir;
-use lofty::{Probe, AudioFile, TaggedFileExt};
+use lofty::prelude::*;
+use lofty::probe::Probe;
 use tracing::{debug, info, warn};
 
 use crate::api::{Track, LocalFolder, LocalScanResult};
@@ -49,7 +50,7 @@ impl LocalMusicManager {
         let mut roots = Vec::new();
 
         for root in &self.scan_roots {
-            if let Ok(folder) = self.scan_folder(root).await {
+            if let Ok(folder) = self.scan_folder_sync(root) {
                 roots.push(folder);
             }
         }
@@ -64,7 +65,7 @@ impl LocalMusicManager {
         Ok(result)
     }
 
-    async fn scan_folder(&self, path: &Path) -> Result<LocalFolder> {
+    fn scan_folder_sync(&self, path: &Path) -> Result<LocalFolder> {
         let mut folders = Vec::new();
         let mut tracks = Vec::new();
 
@@ -73,7 +74,7 @@ impl LocalMusicManager {
 
             if path.is_dir() {
                 // Recursively scan subfolder
-                if let Ok(subfolder) = self.scan_folder(path).await {
+                if let Ok(subfolder) = self.scan_folder_sync(path) {
                     if !subfolder.tracks.is_empty() || !subfolder.folders.is_empty() {
                         folders.push(subfolder);
                     }
@@ -81,7 +82,7 @@ impl LocalMusicManager {
             } else if path.is_file() {
                 if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
                     if self.supported_extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)) {
-                        if let Ok(track) = self.extract_track_metadata(path).await {
+                        if let Ok(track) = self.extract_track_metadata(path) {
                             tracks.push(track);
                         }
                     }
@@ -107,26 +108,26 @@ impl LocalMusicManager {
         })
     }
 
-    async fn extract_track_metadata(&self, path: &Path) -> Result<Track> {
+    fn extract_track_metadata(&self, path: &Path) -> Result<Track> {
         // Use lofty to read audio metadata
         let tagged = Probe::open(path)?.read()?;
 
         let title = tagged
             .primary_tag()
             .and_then(|t| t.title())
-            .unwrap_or_else(|| path.file_stem().and_then(|s| s.to_str()).unwrap_or("Unknown"))
-            .to_string();
+            .map(|c| c.into_owned())
+            .unwrap_or_else(|| path.file_stem().and_then(|s| s.to_str()).unwrap_or("Unknown").to_string());
 
         let artist = tagged
             .primary_tag()
             .and_then(|t| t.artist())
-            .unwrap_or("Unknown Artist")
-            .to_string();
+            .map(|c| c.into_owned())
+            .unwrap_or_else(|| "Unknown Artist".to_string());
 
         let album = tagged
             .primary_tag()
             .and_then(|t| t.album())
-            .map(|s| s.to_string());
+            .map(|c| c.into_owned());
 
         let duration = tagged.properties().duration().as_secs() as i64;
 
@@ -137,7 +138,7 @@ impl LocalMusicManager {
         let stream_url = format!("file://{}", path.to_string_lossy());
 
         // Try to get embedded artwork
-        let thumbnail_url = self.extract_artwork(path).await.unwrap_or_default();
+        let thumbnail_url = self.extract_artwork(path).unwrap_or_default();
 
         Ok(Track {
             id,
@@ -153,7 +154,7 @@ impl LocalMusicManager {
         })
     }
 
-    async fn extract_artwork(&self, path: &Path) -> Result<String> {
+    fn extract_artwork(&self, path: &Path) -> Result<String> {
         let tagged = Probe::open(path)?.read()?;
 
         if let Some(picture) = tagged.primary_tag().and_then(|t| t.pictures().first()) {
@@ -162,8 +163,8 @@ impl LocalMusicManager {
             let mime = picture.mime_type();
 
             let ext = match mime {
-                "image/jpeg" => "jpg",
-                "image/png" => "png",
+                Some(lofty::picture::MimeType::Jpeg) => "jpg",
+                Some(lofty::picture::MimeType::Png) => "png",
                 _ => "jpg",
             };
 
@@ -267,13 +268,11 @@ pub async fn detect_usb_drives() -> Vec<PathBuf> {
 fn has_audio_files(path: &Path) -> bool {
     const EXTS: &[&str] = &["mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"];
 
-    if let Ok(entries) = WalkDir::new(path).max_depth(3).into_iter().filter_map(|e| e.ok()) {
-        for entry in entries {
-            if entry.path().is_file() {
-                if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
-                    if EXTS.iter().any(|e| e.eq_ignore_ascii_case(ext)) {
-                        return true;
-                    }
+    for entry in WalkDir::new(path).max_depth(3).into_iter().filter_map(|e| e.ok()) {
+        if entry.path().is_file() {
+            if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
+                if EXTS.iter().any(|e| e.eq_ignore_ascii_case(ext)) {
+                    return true;
                 }
             }
         }

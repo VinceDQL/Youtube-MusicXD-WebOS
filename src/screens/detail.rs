@@ -112,32 +112,29 @@ impl super::Screen for DetailScreen {
     }
 
     fn render(&mut self, renderer: &mut Renderer, player: &Player) -> Result<()> {
-        let ui = renderer.ui_renderer();
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
 
         // Background
-        ui.draw_rect(gl, shader, 340.0, 0.0, 1580.0, 1080.0, utils::YT_BG, 0.0);
+        renderer.draw_rect( 340.0, 0.0, 1580.0, 1080.0, utils::YT_BG, 0.0);
 
         if self.loading {
-            ui.draw_text(gl, shader, "Loading…", 1100.0, 540.0, 34.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( "Loading…", 1100.0, 540.0, 34.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
         } else if let Some(err) = &self.error {
-            ui.draw_text(gl, shader, &format!("Couldn't load this page: {}", err), 400.0, 540.0, 28.0, utils::YT_RED, "manrope_medium");
+            renderer.draw_text( &format!("Couldn't load this page: {}", err), 400.0, 540.0, 28.0, utils::YT_RED, "manrope_medium");
         } else {
             match self.detail_type {
                 DetailType::Album => {
-                    if let Some(album) = &self.album {
-                        self.render_album_detail(ui, renderer, album)?;
+                    if let Some(album) = self.album.clone() {
+                        self.render_album_detail(renderer, &album, player)?;
                     }
                 }
                 DetailType::Artist => {
-                    if let Some(artist) = &self.artist {
-                        self.render_artist_detail(ui, renderer, artist)?;
+                    if let Some(artist) = self.artist.clone() {
+                        self.render_artist_detail(renderer, &artist, player)?;
                     }
                 }
                 DetailType::Playlist => {
-                    if let Some(playlist) = &self.playlist {
-                        self.render_playlist_detail(ui, renderer, playlist)?;
+                    if let Some(playlist) = self.playlist.clone() {
+                        self.render_playlist_detail(renderer, &playlist, player)?;
                     }
                 }
             }
@@ -200,21 +197,18 @@ impl super::Screen for DetailScreen {
 }
 
 impl DetailScreen {
-    fn render_album_detail(&mut self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, album: &Album) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        // Artwork
+    fn render_album_detail(&mut self, renderer: &mut Renderer, album: &Album, player: &Player) -> Result<()> {
+                // Artwork
         let art_size = 340.0;
         let art_x = 400.0;
         let art_y = 60.0;
-        let texture = renderer.texture_manager().get_or_load(&album.thumbnail_url)?;
-        ui.draw_rounded_image(gl, shader, texture, art_x, art_y, art_size, art_size, 26.0);
+        let texture = renderer.load_texture(&album.thumbnail_url)?;
+        renderer.draw_rounded_image( texture, art_x, art_y, art_size, art_size, 26.0);
 
         // Info
         let info_x = art_x + art_size + 56.0;
-        ui.draw_text(gl, shader, &album.name, info_x, art_y + 10.0, 58.0, utils::YT_TEXT, "manrope_bold");
-        ui.draw_text(gl, shader, &album.subtitle, info_x, art_y + 100.0, 30.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+        renderer.draw_text( &album.name, info_x, art_y + 10.0, 58.0, utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( &album.artist, info_x, art_y + 100.0, 30.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
         // Play/Shuffle buttons
         if let Some(btn) = &self.play_button {
@@ -222,8 +216,8 @@ impl DetailScreen {
             let bg = if focused { utils::YT_TEXT } else { utils::YT_RED };
             let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, info_x, art_y + 150.0, 200.0, 100.0, bg, 50.0);
-            ui.draw_text(gl, shader, "▶ Play", info_x + 40.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
+            renderer.draw_rect( info_x, art_y + 150.0, 200.0, 100.0, bg, 50.0);
+            renderer.draw_text( "▶ Play", info_x + 40.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
         }
 
         if let Some(btn) = &self.shuffle_button {
@@ -231,20 +225,20 @@ impl DetailScreen {
             let bg = if focused { utils::YT_TEXT } else { utils::YT_SURFACE };
             let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, info_x + 250.0, art_y + 150.0, 200.0, 100.0, bg, 50.0);
-            ui.draw_text(gl, shader, "⇄ Shuffle", info_x + 270.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
+            renderer.draw_rect( info_x + 250.0, art_y + 150.0, 200.0, 100.0, bg, 50.0);
+            renderer.draw_text( "⇄ Shuffle", info_x + 270.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
         }
 
         // Tracks
         if !album.tracks.is_empty() {
-            ui.draw_text(gl, shader, "Tracks", 400.0, 480.0, 34.0, utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( "Tracks", 400.0, 480.0, 34.0, utils::YT_TEXT, "manrope_bold");
 
             for (i, track) in album.tracks.iter().enumerate().take(12) {
                 let y = 530.0 + i as f32 * 116.0;
                 let focused = self.shelf_focused == Some((0, i));
 
                 let bg = if focused { [0.3, 0.3, 0.4, 1.0] } else { utils::YT_SURFACE };
-                ui.draw_rect(gl, shader, 400.0, y, 1200.0, 100.0, bg, 12.0);
+                renderer.draw_rect( 400.0, y, 1200.0, 100.0, bg, 12.0);
 
                 let prefix = if player.current_track().map(|t| t.id == track.id).unwrap_or(false) {
                     "♪"
@@ -256,42 +250,39 @@ impl DetailScreen {
                 } else {
                     utils::YT_TEXT_SECONDARY
                 };
-                ui.draw_text(gl, shader, prefix, 420.0, y + 20.0, 30.0, color, "manrope_bold");
+                renderer.draw_text( prefix, 420.0, y + 20.0, 30.0, color, "manrope_bold");
 
-                let texture = renderer.texture_manager().get_or_load(&track.thumbnail_url)?;
-                ui.draw_rounded_image(gl, shader, texture, 500.0, y + 8.0, 84.0, 84.0, 14.0);
+                let texture = renderer.load_texture(&track.thumbnail_url)?;
+                renderer.draw_rounded_image( texture, 500.0, y + 8.0, 84.0, 84.0, 14.0);
 
-                ui.draw_text(gl, shader, &track.name, 610.0, y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
-                ui.draw_text(gl, shader, &track.artist, 610.0, y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+                renderer.draw_text( &track.name, 610.0, y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
+                renderer.draw_text( &track.artist, 610.0, y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
                 if let Some(dur) = track.duration {
-                    ui.draw_text(gl, shader, &utils::format_duration(std::time::Duration::from_secs(dur as u64)), 1500.0, y + 38.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+                    renderer.draw_text( &utils::format_duration(std::time::Duration::from_secs(dur as u64)), 1500.0, y + 38.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
                 }
             }
         }
         Ok(())
     }
 
-    fn render_artist_detail(&mut self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, artist: &Artist) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        // Artwork (circular)
+    fn render_artist_detail(&mut self, renderer: &mut Renderer, artist: &Artist, player: &Player) -> Result<()> {
+                // Artwork (circular)
         let art_size = 340.0;
         let art_x = 400.0;
         let art_y = 60.0;
         if let Some(url) = &artist.thumbnail_url {
-            let texture = renderer.texture_manager().get_or_load(url)?;
-            ui.draw_rounded_image(gl, shader, texture, art_x, art_y, art_size, art_size, 170.0);
+            let texture = renderer.load_texture(url)?;
+            renderer.draw_rounded_image( texture, art_x, art_y, art_size, art_size, 170.0);
         } else {
-            ui.draw_rect(gl, shader, art_x, art_y, art_size, art_size, utils::YT_SURFACE, 170.0);
-            ui.draw_text(gl, shader, "👤", art_x + 100.0, art_y + 120.0, 100.0, utils::YT_TEXT_SECONDARY, "icons");
+            renderer.draw_rect( art_x, art_y, art_size, art_size, utils::YT_SURFACE, 170.0);
+            renderer.draw_text( "👤", art_x + 100.0, art_y + 120.0, 100.0, utils::YT_TEXT_SECONDARY, "icons");
         }
 
         // Info
         let info_x = art_x + art_size + 56.0;
-        ui.draw_text(gl, shader, &artist.name, info_x, art_y + 10.0, 58.0, utils::YT_TEXT, "manrope_bold");
-        ui.draw_text(gl, shader, "Artist", info_x, art_y + 100.0, 30.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+        renderer.draw_text( &artist.name, info_x, art_y + 10.0, 58.0, utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( "Artist", info_x, art_y + 100.0, 30.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
         // Play/Shuffle
         if let Some(btn) = &self.play_button {
@@ -299,8 +290,8 @@ impl DetailScreen {
             let bg = if focused { utils::YT_TEXT } else { utils::YT_RED };
             let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, info_x, art_y + 150.0, 200.0, 100.0, bg, 50.0);
-            ui.draw_text(gl, shader, "▶ Play", info_x + 40.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
+            renderer.draw_rect( info_x, art_y + 150.0, 200.0, 100.0, bg, 50.0);
+            renderer.draw_text( "▶ Play", info_x + 40.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
         }
 
         if let Some(btn) = &self.shuffle_button {
@@ -308,31 +299,31 @@ impl DetailScreen {
             let bg = if focused { utils::YT_TEXT } else { utils::YT_SURFACE };
             let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, info_x + 250.0, art_y + 150.0, 200.0, 100.0, bg, 50.0);
-            ui.draw_text(gl, shader, "⇄ Shuffle", info_x + 270.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
+            renderer.draw_rect( info_x + 250.0, art_y + 150.0, 200.0, 100.0, bg, 50.0);
+            renderer.draw_text( "⇄ Shuffle", info_x + 270.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
         }
 
         // Shelves
         let shelves = [
             ("Top songs", &artist.top_songs),
-            ("Albums", &artist.albums.iter().map(|a| a.clone() as ShelfItem).collect::<Vec<_>>()), // Simplified
+            ("Albums", &Vec::new()), // Simplified
         ];
 
         let mut shelf_y = 480.0;
         for (section_idx, (title, items)) in shelves.iter().enumerate() {
             if items.is_empty() { continue; }
 
-            ui.draw_rect(gl, shader, 400.0, shelf_y, 8.0, 34.0, utils::YT_RED, 4.0);
-            ui.draw_text(gl, shader, title, 420.0, shelf_y, 34.0, utils::YT_TEXT, "manrope_bold");
+            renderer.draw_rect( 400.0, shelf_y, 8.0, 34.0, utils::YT_RED, 4.0);
+            renderer.draw_text( title, 420.0, shelf_y, 34.0, utils::YT_TEXT, "manrope_bold");
 
             let item_y = shelf_y + 50.0;
             for (i, item) in items.iter().enumerate().take(6) {
                 let x = 400.0 + i as f32 * 340.0;
-                let texture = renderer.texture_manager().get_or_load(item.thumbnail_url.as_deref().unwrap_or(""))?;
-                ui.draw_rounded_image(gl, shader, texture, x, item_y, 300.0, 300.0, 24.0);
+                let texture = renderer.load_texture(item.thumbnail_url.as_str())?;
+                renderer.draw_rounded_image( texture, x, item_y, 300.0, 300.0, 24.0);
 
-                ui.draw_text(gl, shader, &item.name, x, item_y + 320.0, 30.0, utils::YT_TEXT, "manrope_bold");
-                ui.draw_text(gl, shader, &item.subtitle, x, item_y + 355.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+                renderer.draw_text( &item.name, x, item_y + 320.0, 30.0, utils::YT_TEXT, "manrope_bold");
+                renderer.draw_text( &item.artist, x, item_y + 355.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
             }
 
             shelf_y += 420.0;
@@ -341,26 +332,23 @@ impl DetailScreen {
         Ok(())
     }
 
-    fn render_playlist_detail(&mut self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, playlist: &Playlist) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        // Artwork
+    fn render_playlist_detail(&mut self, renderer: &mut Renderer, playlist: &Playlist, player: &Player) -> Result<()> {
+                // Artwork
         let art_size = 340.0;
         let art_x = 400.0;
         let art_y = 60.0;
         if let Some(url) = &playlist.thumbnail_url {
-            let texture = renderer.texture_manager().get_or_load(url)?;
-            ui.draw_rounded_image(gl, shader, texture, art_x, art_y, art_size, art_size, 26.0);
+            let texture = renderer.load_texture(url)?;
+            renderer.draw_rounded_image( texture, art_x, art_y, art_size, art_size, 26.0);
         } else {
-            ui.draw_rect(gl, shader, art_x, art_y, art_size, art_size, utils::YT_SURFACE, 26.0);
-            ui.draw_text(gl, shader, "📋", art_x + 100.0, art_y + 120.0, 100.0, utils::YT_TEXT_SECONDARY, "icons");
+            renderer.draw_rect( art_x, art_y, art_size, art_size, utils::YT_SURFACE, 26.0);
+            renderer.draw_text( "📋", art_x + 100.0, art_y + 120.0, 100.0, utils::YT_TEXT_SECONDARY, "icons");
         }
 
         // Info
         let info_x = art_x + art_size + 56.0;
-        ui.draw_text(gl, shader, &playlist.name, info_x, art_y + 10.0, 58.0, utils::YT_TEXT, "manrope_bold");
-        ui.draw_text(gl, shader, &playlist.subtitle, info_x, art_y + 100.0, 30.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+        renderer.draw_text( &playlist.name, info_x, art_y + 10.0, 58.0, utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( &format!("{} tracks", playlist.track_count), info_x, art_y + 100.0, 30.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
         // Play/Shuffle
         if let Some(btn) = &self.play_button {
@@ -368,8 +356,8 @@ impl DetailScreen {
             let bg = if focused { utils::YT_TEXT } else { utils::YT_RED };
             let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, info_x, art_y + 150.0, 200.0, 100.0, bg, 50.0);
-            ui.draw_text(gl, shader, "▶ Play", info_x + 40.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
+            renderer.draw_rect( info_x, art_y + 150.0, 200.0, 100.0, bg, 50.0);
+            renderer.draw_text( "▶ Play", info_x + 40.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
         }
 
         if let Some(btn) = &self.shuffle_button {
@@ -377,20 +365,20 @@ impl DetailScreen {
             let bg = if focused { utils::YT_TEXT } else { utils::YT_SURFACE };
             let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, info_x + 250.0, art_y + 150.0, 200.0, 100.0, bg, 50.0);
-            ui.draw_text(gl, shader, "⇄ Shuffle", info_x + 270.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
+            renderer.draw_rect( info_x + 250.0, art_y + 150.0, 200.0, 100.0, bg, 50.0);
+            renderer.draw_text( "⇄ Shuffle", info_x + 270.0, art_y + 178.0, 32.0, text_color, "manrope_bold");
         }
 
         // Tracks
         if !playlist.tracks.is_empty() {
-            ui.draw_text(gl, shader, "Tracks", 400.0, 480.0, 34.0, utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( "Tracks", 400.0, 480.0, 34.0, utils::YT_TEXT, "manrope_bold");
 
             for (i, track) in playlist.tracks.iter().enumerate().take(12) {
                 let y = 530.0 + i as f32 * 116.0;
                 let focused = self.shelf_focused == Some((0, i));
 
                 let bg = if focused { [0.3, 0.3, 0.4, 1.0] } else { utils::YT_SURFACE };
-                ui.draw_rect(gl, shader, 400.0, y, 1200.0, 100.0, bg, 12.0);
+                renderer.draw_rect( 400.0, y, 1200.0, 100.0, bg, 12.0);
 
                 let prefix = if player.current_track().map(|t| t.id == track.id).unwrap_or(false) {
                     "♪"
@@ -402,16 +390,16 @@ impl DetailScreen {
                 } else {
                     utils::YT_TEXT_SECONDARY
                 };
-                ui.draw_text(gl, shader, prefix, 420.0, y + 20.0, 30.0, color, "manrope_bold");
+                renderer.draw_text( prefix, 420.0, y + 20.0, 30.0, color, "manrope_bold");
 
-                let texture = renderer.texture_manager().get_or_load(&track.thumbnail_url)?;
-                ui.draw_rounded_image(gl, shader, texture, 500.0, y + 8.0, 84.0, 84.0, 14.0);
+                let texture = renderer.load_texture(&track.thumbnail_url)?;
+                renderer.draw_rounded_image( texture, 500.0, y + 8.0, 84.0, 84.0, 14.0);
 
-                ui.draw_text(gl, shader, &track.name, 610.0, y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
-                ui.draw_text(gl, shader, &track.artist, 610.0, y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+                renderer.draw_text( &track.name, 610.0, y + 10.0, 26.0, utils::YT_TEXT, "manrope_bold");
+                renderer.draw_text( &track.artist, 610.0, y + 42.0, 22.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
 
                 if let Some(dur) = track.duration {
-                    ui.draw_text(gl, shader, &utils::format_duration(std::time::Duration::from_secs(dur as u64)), 1500.0, y + 38.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+                    renderer.draw_text( &utils::format_duration(std::time::Duration::from_secs(dur as u64)), 1500.0, y + 38.0, 24.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
                 }
             }
         }

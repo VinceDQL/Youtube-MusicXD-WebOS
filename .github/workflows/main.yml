@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -25,7 +25,7 @@ jobs:
           targets: aarch64-unknown-linux-gnu
 
       - name: Cache cargo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/bin
@@ -46,6 +46,16 @@ jobs:
             libgles2-mesa-dev:arm64 libegl1-mesa-dev:arm64 \
             pkg-config \
             clang libclang-dev wget unzip ca-certificates
+
+      - name: Fix pkg-config multiarch prefix
+        run: |
+          sudo sed -i 's|^prefix=/usr|prefix=/usr/aarch64-linux-gnu/usr|g' \
+            /usr/aarch64-linux-gnu/usr/lib/aarch64-linux-gnu/pkgconfig/sdl2.pc \
+            /usr/aarch64-linux-gnu/usr/lib/aarch64-linux-gnu/pkgconfig/sdl2image.pc \
+            /usr/aarch64-linux-gnu/usr/lib/aarch64-linux-gnu/pkgconfig/sdl2_ttf.pc \
+            2>/dev/null || true
+          sudo ln -sf /usr/lib/aarch64-linux-gnu/libEGL_mesa.so.0 /usr/lib/aarch64-linux-gnu/libEGL.so 2>/dev/null || true
+          sudo ln -sf /usr/lib/aarch64-linux-gnu/libGLESv2_mesa.so.2 /usr/lib/aarch64-linux-gnu/libGLESv2.so 2>/dev/null || true
 
       - name: Create minimal webOS SDK environment
         id: sdk
@@ -83,6 +93,7 @@ jobs:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
         run: |
           source ${{ steps.sdk.outputs.sdk_path }}/environment-setup.sh
+          rustup target add aarch64-unknown-linux-gnu
           cargo build --target aarch64-unknown-linux-gnu --release --verbose
 
       - name: Package IPK
@@ -91,7 +102,7 @@ jobs:
           ./webos/build.sh
 
       - name: Upload IPK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: youtube-music-xd-webos-ipk
           path: dist/*.ipk

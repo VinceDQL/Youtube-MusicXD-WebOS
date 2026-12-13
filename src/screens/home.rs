@@ -6,7 +6,7 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
-use chrono::Local;
+use chrono::{Datelike, Local};
 
 use crate::api::{YoutubeMusicClient, HomeResponse, ShelfSection, ShelfItem, Track};
 use crate::auth::AuthManager;
@@ -32,8 +32,10 @@ pub struct HomeScreen {
 
 impl HomeScreen {
     pub fn new(focus_manager: Arc<RwLock<FocusManager>>) -> Result<Self> {
-        let mut fm = focus_manager.write();
-        let container = Container::new(&mut *fm, 0.0, 0.0, 1920.0, 1080.0);
+        let container = {
+            let mut fm = focus_manager.write();
+            Container::new(&mut *fm, 0.0, 0.0, 1920.0, 1080.0)
+        };
 
         // Pre-create sidebar buttons
         let nav_items = [
@@ -48,6 +50,7 @@ impl HomeScreen {
         let mut sidebar_buttons = Vec::new();
         for (i, (label, active)) in nav_items.iter().enumerate() {
             let y = 140.0 + i as f32 * 92.0;
+            let mut fm = focus_manager.write();
             let mut btn = Button::new(&mut *fm, 20.0, y, 300.0, 84.0, label);
             btn.set_active(*active);
             sidebar_buttons.push(btn);
@@ -65,6 +68,7 @@ impl HomeScreen {
         for (i, (label, sub)) in tiles.iter().enumerate() {
             let x = 60.0 + i as f32 * 460.0;
             let y = 160.0;
+            let mut fm = focus_manager.write();
             let mut btn = Button::new(&mut *fm, x, y, 420.0, 120.0, &format!("{}\n{}", label, sub));
             quick_tiles.push(btn);
         }
@@ -170,58 +174,57 @@ impl super::Screen for HomeScreen {
     }
 
     fn render(&mut self, renderer: &mut Renderer, player: &Player) -> Result<()> {
-        let ui = renderer.ui_renderer();
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
 
         // Draw background gradient
-        ui.draw_rect(gl, shader, 0.0, 0.0, 1920.0, 1080.0, crate::utils::YT_BG, 0.0);
+        renderer.draw_rect( 0.0, 0.0, 1920.0, 1080.0, crate::utils::YT_BG, 0.0);
 
         // Draw sidebar
-        self.render_sidebar(ui, renderer, player)?;
+        self.render_sidebar(renderer, player)?;
 
         // Draw main content area
         let main_x = 340.0;
         let main_w = 1920.0 - 340.0;
 
         // Greeting
-        let hour = Local::now().hour();
+        let hour = chrono::Timelike::hour(&Local::now());
         let greeting = if hour < 5 { "Good night" } else if hour < 12 { "Good morning" } else if hour < 18 { "Good afternoon" } else { "Good evening" };
-        ui.draw_text(gl, shader, greeting, main_x + 60.0, 60.0, 64.0, crate::utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( greeting, main_x + 60.0, 60.0, 64.0, crate::utils::YT_TEXT, "manrope_bold");
 
         // Resume playback button if playing
         if let Some(track) = player.current_track() {
             let resume_y = 140.0;
-            let texture = renderer.texture_manager().get_or_load(&track.thumbnail_url)?;
+            let texture = renderer.load_texture(&track.thumbnail_url)?;
 
-            ui.draw_rect(gl, shader, main_x + 60.0, resume_y, 800.0, 104.0, crate::utils::YT_SURFACE, 52.0);
-            ui.draw_rounded_image(gl, shader, texture, main_x + 72.0, resume_y + 12.0, 80.0, 80.0, 40.0);
-            ui.draw_text(gl, shader, &track.name, main_x + 170.0, resume_y + 20.0, 27.0, crate::utils::YT_TEXT, "manrope_bold");
-            ui.draw_text(gl, shader, player.is_playing() ? "Now playing" : "Resume", main_x + 170.0, resume_y + 55.0, 20.0, crate::utils::YT_ORANGE, "manrope_bold");
-            ui.draw_text(gl, shader, &track.artist, main_x + 170.0, resume_y + 55.0, 20.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_rect( main_x + 60.0, resume_y, 800.0, 104.0, crate::utils::YT_SURFACE, 52.0);
+            renderer.draw_rounded_image( texture, main_x + 72.0, resume_y + 12.0, 80.0, 80.0, 40.0);
+            renderer.draw_text( &track.name, main_x + 170.0, resume_y + 20.0, 27.0, crate::utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( if player.is_playing() { "Now playing" } else { "Resume" }, main_x + 170.0, resume_y + 55.0, 20.0, crate::utils::YT_ORANGE, "manrope_bold");
+            renderer.draw_text( &track.artist, main_x + 170.0, resume_y + 55.0, 20.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
 
             let play_icon = if player.is_playing() { "⏸" } else { "▶" };
-            ui.draw_text(gl, shader, play_icon, main_x + 780.0, resume_y + 30.0, 44.0, crate::utils::YT_TEXT, "icons");
+            renderer.draw_text( play_icon, main_x + 780.0, resume_y + 30.0, 44.0, crate::utils::YT_TEXT, "icons");
         }
 
         // Quick access tiles
-        self.render_quick_tiles(ui, renderer)?;
+        self.render_quick_tiles(renderer)?;
 
         // Shelves
         let shelf_start_y = if player.current_track().is_some() { 380.0 } else { 300.0 };
-        for (i, section) in self.sections.iter().enumerate() {
+        let shelf_focused = self.shelf_focused;
+        let sections = self.sections.clone();
+        for (i, section) in sections.iter().enumerate() {
             let y = shelf_start_y + i as f32 * 420.0;
-            let focused = self.shelf_focused == Some((i, 0));
-            self.render_shelf(ui, renderer, section, y, focused, i)?;
+            let focused = shelf_focused == Some((i, 0));
+            self.render_shelf(renderer, section, y, focused, i)?;
         }
 
         // Loading/error states
         if self.loading {
-            ui.draw_text(gl, shader, "Loading…", main_x + main_w * 0.5 - 60.0, 540.0, 34.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( "Loading…", main_x + main_w * 0.5 - 60.0, 540.0, 34.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
         } else if let Some(err) = &self.error {
-            ui.draw_text(gl, shader, &format!("Error: {}", err), main_x + 60.0, 540.0, 28.0, crate::utils::YT_RED, "manrope_medium");
+            renderer.draw_text( &format!("Error: {}", err), main_x + 60.0, 540.0, 28.0, crate::utils::YT_RED, "manrope_medium");
         } else if self.sections.is_empty() {
-            ui.draw_text(gl, shader, "Nothing to show here yet.", main_x + 60.0, 540.0, 28.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( "Nothing to show here yet.", main_x + 60.0, 540.0, 28.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
         }
 
         Ok(())
@@ -335,17 +338,14 @@ impl super::Screen for HomeScreen {
 }
 
 impl HomeScreen {
-    fn render_sidebar(&mut self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, player: &Player) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        // Sidebar background
-        ui.draw_rect(gl, shader, 0.0, 0.0, 340.0, 1080.0, [0.06, 0.06, 0.09, 0.96], 0.0);
-        ui.draw_rect(gl, shader, 339.0, 0.0, 1.0, 1080.0, [1.0, 1.0, 1.0, 0.06], 0.0);
+    fn render_sidebar(&mut self, renderer: &mut Renderer, player: &Player) -> Result<()> {
+                // Sidebar background
+        renderer.draw_rect( 0.0, 0.0, 340.0, 1080.0, [0.06, 0.06, 0.09, 0.96], 0.0);
+        renderer.draw_rect( 339.0, 0.0, 1.0, 1080.0, [1.0, 1.0, 1.0, 0.06], 0.0);
 
         // Brand
-        ui.draw_text(gl, shader, "Music", 40.0, 40.0, 40.0, crate::utils::YT_TEXT, "manrope_bold");
-        ui.draw_text(gl, shader, "XD", 160.0, 40.0, 40.0, crate::utils::YT_RED, "manrope_bold");
+        renderer.draw_text( "Music", 40.0, 40.0, 40.0, crate::utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( "XD", 160.0, 40.0, 40.0, crate::utils::YT_RED, "manrope_bold");
 
         // Nav items
         let nav_items = [
@@ -377,20 +377,20 @@ impl HomeScreen {
                 crate::utils::YT_TEXT_SECONDARY
             };
 
-            ui.draw_rect(gl, shader, 20.0, y, 300.0, 84.0, bg_color, 42.0);
+            renderer.draw_rect( 20.0, y, 300.0, 84.0, bg_color, 42.0);
 
             // Icon placeholder (would use SVG icons)
-            ui.draw_text(gl, shader, "▶", 30.0, y + 21.0, 42.0, text_color, "icons");
-            ui.draw_text(gl, shader, label, 90.0, y + 24.0, 30.0, text_color, "manrope_bold");
+            renderer.draw_text( "▶", 30.0, y + 21.0, 42.0, text_color, "icons");
+            renderer.draw_text( label, 90.0, y + 24.0, 30.0, text_color, "manrope_bold");
         }
 
         // Now playing mini in sidebar
         if let Some(track) = player.current_track() {
             let y = 1080.0 - 160.0;
-            let texture = renderer.texture_manager().get_or_load(&track.thumbnail_url)?;
-            ui.draw_rounded_image(gl, shader, texture, 20.0, y, 100.0, 100.0, 20.0);
-            ui.draw_text(gl, shader, &track.name, 140.0, y + 10.0, 20.0, crate::utils::YT_TEXT, "manrope_bold");
-            ui.draw_text(gl, shader, &track.artist, 140.0, y + 40.0, 16.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
+            let texture = renderer.load_texture(&track.thumbnail_url)?;
+            renderer.draw_rounded_image( texture, 20.0, y, 100.0, 100.0, 20.0);
+            renderer.draw_text( &track.name, 140.0, y + 10.0, 20.0, crate::utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( &track.artist, 140.0, y + 40.0, 16.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
         }
 
         Ok(())
@@ -401,11 +401,8 @@ impl HomeScreen {
         Some(0)
     }
 
-    fn render_quick_tiles(&mut self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        let tiles = [
+    fn render_quick_tiles(&mut self, renderer: &mut Renderer) -> Result<()> {
+                let tiles = [
             ("Search", "Find any song", crate::utils::YT_RED, crate::utils::YT_ORANGE),
             ("Library", "Your playlists and likes", crate::utils::YT_PURPLE, [0.4, 0.3, 1.0, 1.0]),
             ("USB Music", "Play your own files", crate::utils::YT_GREEN, [0.0, 0.8, 0.5, 1.0]),
@@ -430,28 +427,25 @@ impl HomeScreen {
             let text_color = if focused { crate::utils::YT_BG } else { crate::utils::YT_TEXT };
             let sub_color = if focused { [0.1, 0.1, 0.15, 1.0] } else { crate::utils::YT_TEXT_SECONDARY };
 
-            ui.draw_rect(gl, shader, x, y, w, h, bg_color, 26.0);
+            renderer.draw_rect( x, y, w, h, bg_color, 26.0);
 
             if focused {
-                ui.draw_rect(gl, shader, x, y, w, h, [1.0, 1.0, 1.0, 1.0], 26.0); // Focus ring
+                renderer.draw_rect( x, y, w, h, [1.0, 1.0, 1.0, 1.0], 26.0); // Focus ring
                 // Redraw content
-                ui.draw_rect(gl, shader, x, y, w, h, bg_color, 26.0);
+                renderer.draw_rect( x, y, w, h, bg_color, 26.0);
             }
 
-            ui.draw_text(gl, shader, label, x + 30.0, y + 20.0, 28.0, text_color, "manrope_bold");
-            ui.draw_text(gl, shader, sub, x + 30.0, y + 60.0, 21.0, sub_color, "manrope_medium");
+            renderer.draw_text( label, x + 30.0, y + 20.0, 28.0, text_color, "manrope_bold");
+            renderer.draw_text( sub, x + 30.0, y + 60.0, 21.0, sub_color, "manrope_medium");
         }
 
         Ok(())
     }
 
-    fn render_shelf(&mut self, ui: &mut crate::render::UiRenderer, renderer: &mut Renderer, section: &ShelfSection, y: f32, focused: bool, section_idx: usize) -> Result<()> {
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
-
-        // Section title with accent bar
-        ui.draw_rect(gl, shader, 340.0 + 60.0, y, 8.0, 34.0, crate::utils::YT_RED, 4.0);
-        ui.draw_text(gl, shader, &section.title, 340.0 + 80.0, y, 34.0, crate::utils::YT_TEXT, "manrope_bold");
+    fn render_shelf(&mut self, renderer: &mut Renderer, section: &ShelfSection, y: f32, focused: bool, section_idx: usize) -> Result<()> {
+                // Section title with accent bar
+        renderer.draw_rect( 340.0 + 60.0, y, 8.0, 34.0, crate::utils::YT_RED, 4.0);
+        renderer.draw_text( &section.title, 340.0 + 80.0, y, 34.0, crate::utils::YT_TEXT, "manrope_bold");
 
         // Items
         let item_y = y + 50.0;
@@ -459,19 +453,19 @@ impl HomeScreen {
             let x = 340.0 + 60.0 + i as f32 * 340.0;
             let item_focused = focused && i == 0; // Simplified
 
-            let texture = renderer.texture_manager().get_or_load(item.thumbnail_url.as_deref().unwrap_or(""))?;
+            let texture = renderer.load_texture(item.thumbnail_url.as_deref().unwrap_or(""))?;
 
-            ui.draw_rounded_image(gl, shader, texture, x, item_y, 300.0, 300.0, 24.0);
+            renderer.draw_rounded_image( texture, x, item_y, 300.0, 300.0, 24.0);
 
             if item_focused {
-                ui.draw_rect(gl, shader, x - 4.0, item_y - 4.0, 308.0, 308.0, crate::utils::YT_TEXT, 28.0);
-                ui.draw_rounded_image(gl, shader, texture, x, item_y, 300.0, 300.0, 24.0);
+                renderer.draw_rect( x - 4.0, item_y - 4.0, 308.0, 308.0, crate::utils::YT_TEXT, 28.0);
+                renderer.draw_rounded_image( texture, x, item_y, 300.0, 300.0, 24.0);
             }
 
             // Title
-            ui.draw_text(gl, shader, &item.name, x, item_y + 320.0, 30.0, crate::utils::YT_TEXT, "manrope_bold");
+            renderer.draw_text( &item.name, x, item_y + 320.0, 30.0, crate::utils::YT_TEXT, "manrope_bold");
             // Subtitle
-            ui.draw_text(gl, shader, &item.subtitle, x, item_y + 355.0, 24.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &item.subtitle, x, item_y + 355.0, 24.0, crate::utils::YT_TEXT_SECONDARY, "manrope_medium");
         }
 
         Ok(())

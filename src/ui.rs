@@ -341,17 +341,21 @@ impl FocusManager {
     }
 
     pub fn update_bounds(&mut self, key: FocusKey, bounds: Rect) {
+        let old_bounds = match self.focus_tree.get(&key) {
+            Some(node) => node.bounds,
+            None => return,
+        };
+        self.remove_from_spatial_index(key, old_bounds);
         if let Some(node) = self.focus_tree.get_mut(&key) {
-            self.remove_from_spatial_index(key, node.bounds);
             node.bounds = bounds;
-            self.update_spatial_index(key, bounds);
         }
+        self.update_spatial_index(key, bounds);
     }
 }
 
 // Component trait for UI elements
 pub trait Component: Send + Sync {
-    fn render(&mut self, renderer: &mut crate::render::UiRenderer, focused: bool);
+    fn render(&mut self, renderer: &mut crate::render::Renderer, focused: bool);
     fn bounds(&self) -> Rect;
     fn focus_key(&self) -> FocusKey;
     fn handle_input(&mut self, action: NavAction) -> bool;
@@ -395,7 +399,7 @@ impl Button {
 }
 
 impl Component for Button {
-    fn render(&mut self, renderer: &mut crate::render::UiRenderer, focused: bool) {
+    fn render(&mut self, renderer: &mut crate::render::Renderer, focused: bool) {
         self.focused = focused;
 
         let bg_color = if focused {
@@ -412,11 +416,11 @@ impl Component for Button {
             [1.0, 1.0, 1.0, 1.0]
         };
 
-        renderer.draw_rect(&renderer.gl, &renderer.shader, self.bounds.x, self.bounds.y, self.bounds.width, self.bounds.height, bg_color, self.bounds.height * 0.5);
+        renderer.draw_rect(self.bounds.x, self.bounds.y, self.bounds.width, self.bounds.height, bg_color, self.bounds.height * 0.5);
 
         let text_x = self.bounds.x + (self.bounds.width - self.label.len() as f32 * 0.6 * 28.0) * 0.5;
         let text_y = self.bounds.y + (self.bounds.height - 28.0) * 0.5;
-        renderer.draw_text(&renderer.gl, &renderer.shader, &self.label, text_x, text_y, 28.0, text_color, "manrope_bold");
+        renderer.draw_text(&self.label, text_x, text_y, 28.0, text_color, "manrope_bold");
     }
 
     fn bounds(&self) -> Rect {
@@ -478,7 +482,7 @@ impl Container {
 }
 
 impl Component for Container {
-    fn render(&mut self, renderer: &mut crate::render::UiRenderer, focused: bool) {
+    fn render(&mut self, renderer: &mut crate::render::Renderer, focused: bool) {
         for (i, child) in self.children.iter_mut().enumerate() {
             let child_focused = self.focused_child == Some(i) && focused;
             child.render(renderer, child_focused);
@@ -534,7 +538,7 @@ impl Component for Container {
     }
 
     fn children_mut(&mut self) -> Vec<&mut dyn Component> {
-        self.children.iter_mut().map(|c| c.as_mut()).collect()
+        self.children.iter_mut().map(|c| c.as_mut() as &mut dyn Component).collect()
     }
 }
 
@@ -609,7 +613,7 @@ impl InputHandler {
     }
 
     pub fn handle_key_down(&mut self, keycode: sdl2::keyboard::Keycode) {
-        let key = keycode as i32;
+        let key = keycode.into_i32();
         self.key_states.insert(key, true);
 
         let action = match keycode {
@@ -627,7 +631,7 @@ impl InputHandler {
     }
 
     pub fn handle_key_up(&mut self, keycode: sdl2::keyboard::Keycode) {
-        self.key_states.insert(keycode as i32, false);
+        self.key_states.insert(keycode.into_i32(), false);
     }
 
     pub fn handle_axis(&mut self, axis: i32, value: i16) {

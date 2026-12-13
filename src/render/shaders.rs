@@ -4,7 +4,6 @@ use anyhow::Result;
 use glow::{Context, HasContext, NativeProgram, NativeShader};
 
 pub struct ShaderProgram {
-    gl: Context,
     program: NativeProgram,
     // Uniform locations
     u_mvp: Option<glow::NativeUniformLocation>,
@@ -78,7 +77,7 @@ impl ShaderProgram {
                 "#,
             )?;
 
-            let program = gl.create_program()?;
+            let program = gl.create_program().map_err(|e| anyhow::anyhow!(e))?;
             gl.attach_shader(program, vertex_shader);
             gl.attach_shader(program, fragment_shader);
             gl.link_program(program);
@@ -98,8 +97,8 @@ impl ShaderProgram {
             let u_resolution = gl.get_uniform_location(program, "u_resolution");
 
             // Get attribute locations
-            let a_position = gl.get_attrib_location(program, "a_position") as u32;
-            let a_tex_coord = gl.get_attrib_location(program, "a_tex_coord") as u32;
+            let a_position = gl.get_attrib_location(program, "a_position").unwrap_or(0);
+            let a_tex_coord = gl.get_attrib_location(program, "a_tex_coord").unwrap_or(1);
 
             // Clean up shaders
             gl.detach_shader(program, vertex_shader);
@@ -108,7 +107,6 @@ impl ShaderProgram {
             gl.delete_shader(fragment_shader);
 
             Ok(Self {
-                gl: gl.clone(),
                 program,
                 u_mvp,
                 u_color,
@@ -124,7 +122,7 @@ impl ShaderProgram {
 
     fn compile_shader(gl: &Context, shader_type: u32, source: &str) -> Result<NativeShader> {
         unsafe {
-            let shader = gl.create_shader(shader_type)?;
+            let shader = gl.create_shader(shader_type).map_err(|e| anyhow::anyhow!(e))?;
             gl.shader_source(shader, source);
             gl.compile_shader(shader);
 
@@ -137,73 +135,73 @@ impl ShaderProgram {
         }
     }
 
-    pub fn use_program(&self) {
+    pub fn use_program(&self, gl: &Context) {
         unsafe {
-            self.gl.use_program(Some(self.program));
+            gl.use_program(Some(self.program));
         }
     }
 
-    pub fn set_mvp(&self, matrix: &[f32; 16]) {
+    pub fn set_mvp(&self, gl: &Context, matrix: &[f32; 16]) {
         unsafe {
-            self.gl.uniform_matrix_4_f32_slice(self.u_mvp.as_ref(), false, matrix);
+            gl.uniform_matrix_4_f32_slice(self.u_mvp.as_ref(), false, matrix);
         }
     }
 
-    pub fn set_color(&self, color: [f32; 4]) {
+    pub fn set_color(&self, gl: &Context, color: [f32; 4]) {
         unsafe {
-            self.gl.uniform_4_f32(self.u_color.as_ref(), color[0], color[1], color[2], color[3]);
+            gl.uniform_4_f32(self.u_color.as_ref(), color[0], color[1], color[2], color[3]);
         }
     }
 
-    pub fn set_texture(&self, texture_unit: i32) {
+    pub fn set_texture(&self, gl: &Context, texture_unit: i32) {
         unsafe {
-            self.gl.uniform_1_i32(self.u_texture.as_ref(), texture_unit);
+            gl.uniform_1_i32(self.u_texture.as_ref(), texture_unit);
         }
     }
 
-    pub fn set_use_texture(&self, use_tex: bool) {
+    pub fn set_use_texture(&self, gl: &Context, use_tex: bool) {
         unsafe {
-            self.gl.uniform_1_i32(self.u_use_texture.as_ref(), use_tex as i32);
+            gl.uniform_1_i32(self.u_use_texture.as_ref(), use_tex as i32);
         }
     }
 
-    pub fn set_border_radius(&self, radius: f32) {
+    pub fn set_border_radius(&self, gl: &Context, radius: f32) {
         unsafe {
-            self.gl.uniform_1_f32(self.u_border_radius.as_ref(), radius);
+            gl.uniform_1_f32(self.u_border_radius.as_ref(), radius);
         }
     }
 
-    pub fn set_resolution(&self, width: f32, height: f32) {
+    pub fn set_resolution(&self, gl: &Context, width: f32, height: f32) {
         unsafe {
-            self.gl.uniform_2_f32(self.u_resolution.as_ref(), width, height);
+            gl.uniform_2_f32(self.u_resolution.as_ref(), width, height);
         }
     }
 
-    pub fn enable_attributes(&self) {
+    pub fn enable_attributes(&self, gl: &Context) {
         unsafe {
-            self.gl.enable_vertex_attrib_array(self.a_position);
-            self.gl.enable_vertex_attrib_array(self.a_tex_coord);
+            gl.enable_vertex_attrib_array(self.a_position);
+            gl.enable_vertex_attrib_array(self.a_tex_coord);
         }
     }
 
-    pub fn disable_attributes(&self) {
+    pub fn disable_attributes(&self, gl: &Context) {
         unsafe {
-            self.gl.disable_vertex_attrib_array(self.a_position);
-            self.gl.disable_vertex_attrib_array(self.a_tex_coord);
+            gl.disable_vertex_attrib_array(self.a_position);
+            gl.disable_vertex_attrib_array(self.a_tex_coord);
         }
     }
 
-    pub fn vertex_attrib_pointer_position(&self, buffer: glow::NativeBuffer, stride: i32, offset: i32) {
+    pub fn vertex_attrib_pointer_position(&self, gl: &Context, buffer: glow::NativeBuffer, stride: i32, offset: i32) {
         unsafe {
-            self.gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
-            self.gl.vertex_attrib_pointer_f32(self.a_position, 2, glow::FLOAT, false, stride, offset);
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
+            gl.vertex_attrib_pointer_f32(self.a_position, 2, glow::FLOAT, false, stride, offset);
         }
     }
 
-    pub fn vertex_attrib_pointer_tex_coord(&self, buffer: glow::NativeBuffer, stride: i32, offset: i32) {
+    pub fn vertex_attrib_pointer_tex_coord(&self, gl: &Context, buffer: glow::NativeBuffer, stride: i32, offset: i32) {
         unsafe {
-            self.gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
-            self.gl.vertex_attrib_pointer_f32(self.a_tex_coord, 2, glow::FLOAT, false, stride, offset);
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(buffer));
+            gl.vertex_attrib_pointer_f32(self.a_tex_coord, 2, glow::FLOAT, false, stride, offset);
         }
     }
 
@@ -212,10 +210,3 @@ impl ShaderProgram {
     }
 }
 
-impl Drop for ShaderProgram {
-    fn drop(&mut self) {
-        unsafe {
-            self.gl.delete_program(self.program);
-        }
-    }
-}

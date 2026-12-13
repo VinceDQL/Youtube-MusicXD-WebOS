@@ -3,6 +3,7 @@
 use anyhow::Result;
 use std::sync::Arc;
 use parking_lot::RwLock;
+use tracing::debug;
 
 use crate::api::YoutubeMusicClient;
 use crate::auth::AuthManager;
@@ -53,7 +54,11 @@ impl super::Screen for SettingsScreen {
     }
 
     fn enter(&mut self, sm: &mut super::ScreenManager, player: &Player, client: &YoutubeMusicClient, auth: &AuthManager) {
-        self.signed_in = auth.get_tokens().await.is_some();
+        let auth = auth.clone();
+        tokio::spawn(async move {
+            let signed = auth.get_tokens().await.is_some();
+            debug!("Settings enter: signed in = {}", signed);
+        });
 
         // Check service health if using local
         // Would call health endpoint
@@ -66,24 +71,21 @@ impl super::Screen for SettingsScreen {
     }
 
     fn render(&mut self, renderer: &mut Renderer, player: &Player) -> Result<()> {
-        let ui = renderer.ui_renderer();
-        let gl = &renderer.gl;
-        let shader = &renderer.shader;
 
         // Background
-        ui.draw_rect(gl, shader, 340.0, 0.0, 1580.0, 1080.0, utils::YT_BG, 0.0);
+        renderer.draw_rect( 340.0, 0.0, 1580.0, 1080.0, utils::YT_BG, 0.0);
 
         // Title
-        ui.draw_text(gl, shader, "Settings", 400.0, 60.0, 64.0, utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( "Settings", 400.0, 60.0, 64.0, utils::YT_TEXT, "manrope_bold");
 
         let mut y = 160.0;
 
         // Account section
-        ui.draw_text(gl, shader, "Account", 400.0, y, 36.0, utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( "Account", 400.0, y, 36.0, utils::YT_TEXT, "manrope_bold");
         y += 60.0;
 
         if self.signed_in {
-            ui.draw_text(gl, shader, "You're signed in. Your Library is in the menu.", 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( "You're signed in. Your Library is in the menu.", 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
             y += 50.0;
 
             // Sign out button
@@ -91,32 +93,32 @@ impl super::Screen for SettingsScreen {
             let bg = if focused { utils::YT_TEXT } else { utils::YT_SURFACE };
             let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, 400.0, y, 360.0, 100.0, bg, 50.0);
-            ui.draw_text(gl, shader, "Sign out", 460.0, y + 28.0, 32.0, text_color, "manrope_bold");
+            renderer.draw_rect( 400.0, y, 360.0, 100.0, bg, 50.0);
+            renderer.draw_text( "Sign out", 460.0, y + 28.0, 32.0, text_color, "manrope_bold");
             y += 150.0;
         } else {
-            ui.draw_text(gl, shader, "Sign in to play your playlists and liked songs.", 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( "Sign in to play your playlists and liked songs.", 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
             y += 50.0;
 
             let focused = matches!(self.focused_element, SettingsFocus::SignIn);
             let bg = if focused { utils::YT_TEXT } else { utils::YT_RED };
             let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, 400.0, y, 400.0, 100.0, bg, 50.0);
-            ui.draw_text(gl, shader, "Sign in to YouTube Music", 460.0, y + 28.0, 32.0, text_color, "manrope_bold");
+            renderer.draw_rect( 400.0, y, 400.0, 100.0, bg, 50.0);
+            renderer.draw_text( "Sign in to YouTube Music", 460.0, y + 28.0, 32.0, text_color, "manrope_bold");
             y += 150.0;
         }
 
         // Connection section
-        ui.draw_text(gl, shader, "Connection", 400.0, y, 36.0, utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( "Connection", 400.0, y, 36.0, utils::YT_TEXT, "manrope_bold");
         y += 60.0;
 
         if !self.connection_status.is_empty() {
-            ui.draw_text(gl, shader, &self.connection_status, 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+            renderer.draw_text( &self.connection_status, 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
             y += 50.0;
         }
 
-        ui.draw_text(gl, shader, "Run the proxy on a computer on this network, then enter the address it prints when it starts.", 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+        renderer.draw_text( "Run the proxy on a computer on this network, then enter the address it prints when it starts.", 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
         y += 50.0;
 
         // Proxy URL field
@@ -124,10 +126,10 @@ impl super::Screen for SettingsScreen {
         let bg = if focused { utils::YT_TEXT } else { utils::YT_SURFACE };
         let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-        ui.draw_rect(gl, shader, 400.0, y, 800.0, 100.0, bg, 50.0);
+        renderer.draw_rect( 400.0, y, 800.0, 100.0, bg, 50.0);
         let placeholder = "http://192.168.1.20:3000";
         let display_text = if self.proxy_url.is_empty() && !focused { placeholder } else { &self.proxy_url };
-        ui.draw_text(gl, shader, display_text, 440.0, y + 22.0, 36.0, text_color, "manrope_medium");
+        renderer.draw_text( display_text, 440.0, y + 22.0, 36.0, text_color, "manrope_medium");
         y += 150.0;
 
         // Save proxy button
@@ -135,24 +137,24 @@ impl super::Screen for SettingsScreen {
         let bg = if focused { utils::YT_TEXT } else { utils::YT_RED };
         let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-        ui.draw_rect(gl, shader, 400.0, y, 400.0, 100.0, bg, 50.0);
-        ui.draw_text(gl, shader, "Save and connect", 460.0, y + 28.0, 32.0, text_color, "manrope_bold");
+        renderer.draw_rect( 400.0, y, 400.0, 100.0, bg, 50.0);
+        renderer.draw_text( "Save and connect", 460.0, y + 28.0, 32.0, text_color, "manrope_bold");
         y += 150.0;
 
         // Use TV local
-        ui.draw_text(gl, shader, "No other computer? Run everything on this TV instead (experimental, needs webOS 24 or newer).", 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
+        renderer.draw_text( "No other computer? Run everything on this TV instead (experimental, needs webOS 24 or newer).", 400.0, y, 26.0, utils::YT_TEXT_SECONDARY, "manrope_medium");
         y += 50.0;
 
         let focused = matches!(self.focused_element, SettingsFocus::UseLocal);
         let bg = if focused { utils::YT_TEXT } else { utils::YT_SURFACE };
         let text_color = if focused { utils::YT_BG } else { utils::YT_TEXT };
 
-        ui.draw_rect(gl, shader, 400.0, y, 400.0, 100.0, bg, 50.0);
-        ui.draw_text(gl, shader, "Use this TV (experimental)", 460.0, y + 28.0, 32.0, text_color, "manrope_bold");
+        renderer.draw_rect( 400.0, y, 400.0, 100.0, bg, 50.0);
+        renderer.draw_text( "Use this TV (experimental)", 460.0, y + 28.0, 32.0, text_color, "manrope_bold");
         y += 150.0;
 
         // Audio Quality
-        ui.draw_text(gl, shader, "Audio Quality", 400.0, y, 36.0, utils::YT_TEXT, "manrope_bold");
+        renderer.draw_text( "Audio Quality", 400.0, y, 36.0, utils::YT_TEXT, "manrope_bold");
         y += 60.0;
 
         let qualities = ["Normal (128kbps AAC)", "Lossless (Opus 160kbps)"];
@@ -162,11 +164,11 @@ impl super::Screen for SettingsScreen {
             let bg = if focused { utils::YT_TEXT } else if active { utils::YT_RED } else { utils::YT_SURFACE };
             let text_color = if focused || active { utils::YT_BG } else { utils::YT_TEXT };
 
-            ui.draw_rect(gl, shader, 400.0, y, 600.0, 80.0, bg, 40.0);
-            ui.draw_text(gl, shader, q, 440.0, y + 20.0, 30.0, text_color, "manrope_bold");
+            renderer.draw_rect( 400.0, y, 600.0, 80.0, bg, 40.0);
+            renderer.draw_text( q, 440.0, y + 20.0, 30.0, text_color, "manrope_bold");
 
             if active {
-                ui.draw_text(gl, shader, "✓", 950.0, y + 20.0, 30.0, utils::YT_RED, "manrope_bold");
+                renderer.draw_text( "✓", 950.0, y + 20.0, 30.0, utils::YT_RED, "manrope_bold");
             }
 
             y += 100.0;
@@ -174,7 +176,7 @@ impl super::Screen for SettingsScreen {
 
         // Error message
         if let Some(err) = &self.error {
-            ui.draw_text(gl, shader, err, 400.0, y + 50.0, 28.0, utils::YT_RED, "manrope_medium");
+            renderer.draw_text( err, 400.0, y + 50.0, 28.0, utils::YT_RED, "manrope_medium");
         }
 
         Ok(())
@@ -236,7 +238,10 @@ impl super::Screen for SettingsScreen {
                         true
                     }
                     SettingsFocus::SignOut => {
-                        let _ = auth.sign_out().await;
+                        let auth = auth.clone();
+                        tokio::spawn(async move {
+                            let _ = auth.sign_out().await;
+                        });
                         self.signed_in = false;
                         true
                     }
