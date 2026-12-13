@@ -72,6 +72,20 @@ install -m 0644 "webos/appinfo.json" "$STAGE/appinfo.json"
 install -m 0644 "webos/icon.png" "$STAGE/icon.png"
 install -m 0644 "webos/largeIcon.png" "$STAGE/largeIcon.png"
 
+# Bundle the SDL-webOS library (RPATH $ORIGIN/lib in the binary finds it here)
+SDL_LIB_DIR="${SDL_WEBOS_LIB_DIR:-sdl-lib}"
+if [ -d "$SDL_LIB_DIR" ]; then
+    mkdir -p "$STAGE/lib"
+    # Install only the real file (follow symlinks to their target once)
+    SDL_REAL=$(readlink -f "$SDL_LIB_DIR/libSDL2-2.0.so.0")
+    install -m 0644 "$SDL_REAL" "$STAGE/lib/libSDL2-2.0.so.0"
+    echo "Bundled SDL libraries:"
+    ls -la "$STAGE/lib/"
+else
+    echo -e "${RED}Error: SDL_WEBOS_LIB_DIR ($SDL_LIB_DIR) not found - cannot bundle SDL-webOS${NC}"
+    exit 1
+fi
+
 APP_VERSION=$(python3 -c "import json; print(json.load(open('webos/appinfo.json'))['version'])")
 APP_ID=$(python3 -c "import json; print(json.load(open('webos/appinfo.json'))['id'])")
 

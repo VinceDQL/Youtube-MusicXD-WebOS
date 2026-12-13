@@ -16,7 +16,10 @@ path = "src/main.rs"
 
 [dependencies]
 # GUI and rendering
-sdl2 = { version = "0.37", features = ["image", "ttf"] }
+# Links the webOS SDL2 fork at runtime via its soname libSDL2-2.0.so.0 (bundled in the IPK).
+# The image/ttf features are not used and their libraries don't exist on TV firmware.
+sdl2 = { version = "0.37", default-features = false }
+
 glow = "0.13"
 bytemuck = { version = "1.14", features = ["derive"] }
 

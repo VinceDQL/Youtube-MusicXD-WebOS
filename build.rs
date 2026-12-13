@@ -13,25 +13,20 @@ fn main() {
     let target = env::var("TARGET").unwrap_or_default();
 
     if env::var("WEBOS_SDK_PATH").is_ok() {
-        // Link against webOS system libraries only when the SDK is present.
-        // Starfish is resolved at runtime; webos-service is not used by the code.
-        println!("cargo:rustc-link-lib=dylib=GLESv2");
-        println!("cargo:rustc-link-lib=dylib=EGL");
-        println!("cargo:rustc-link-lib=dylib=SDL2");
-        println!("cargo:rustc-link-lib=dylib=SDL2_image");
-        println!("cargo:rustc-link-lib=dylib=SDL2_ttf");
-
-        // Library search paths for webOS SDK
-        if let Ok(sdk_path) = env::var("WEBOS_SDK_PATH") {
-            println!("cargo:rustc-link-search=native={}/lib", sdk_path);
-        }
+        // Link against the bundled SDL-webOS (soname libSDL2-2.0.so.0) and firmware GLES.
+        // SDL-webOS registers with the TV's SAM and speaks Wayland; stock SDL2 cannot.
+        // GLESv2/EGL are resolved by SDL-webOS via dlopen at runtime, so we don't link them here.
+        let sdl_dir = env::var("SDL_WEBOS_LIB_DIR").unwrap_or_else(|_| "sdl-lib".to_string());
+        println!("cargo:rustc-link-search=native={}", sdl_dir);
+        // The sdl2 crate emits -lSDL2; the symlink libSDL2.so -> libSDL2-2.0.so.0
+        // (created by the workflow) makes that resolve to the versioned webOS library.
+        // The resulting DT_NEEDED is libSDL2-2.0.so.0 (its SONAME), which we bundle.
+        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/lib");
     } else {
-        // Development/desktop/CI build - use pkg-config
-        for probe in ["sdl2", "SDL2_image", "SDL2_ttf", "glesv2", "egl"] {
-            if let Ok(lib_dir) = pkg_config::probe_library(probe) {
-                for path in lib_dir.link_paths {
-                    println!("cargo:rustc-link-search=native={}", path.display());
-                }
+        // Development/desktop/CI build - use pkg-config (core SDL2 only)
+        if let Ok(lib) = pkg_config::probe_library("sdl2") {
+            for path in lib.link_paths {
+                println!("cargo:rustc-link-search=native={}", path.display());
             }
         }
     }
