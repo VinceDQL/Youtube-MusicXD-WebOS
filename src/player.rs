@@ -11,6 +11,8 @@ use crate::api::Track;
 
 pub struct Player {
     inner: Arc<RwLock<PlayerInner>>,
+    // Runtime-resolved StarfishMediaAPIs interface (None on non-webOS)
+    starfish_api: Option<StarfishApi>,
     // StarfishMediaAPIs player handle (opaque pointer)
     starfish_player: Option<StarfishPlayer>,
     // Fallback software player
@@ -49,29 +51,101 @@ impl Default for RepeatMode {
 // Opaque handle for StarfishMediaAPIs
 type StarfishPlayer = *mut std::ffi::c_void;
 
-// StarfishMediaAPIs entry points are resolved at runtime on webOS.
-// Statically linking starfish-media would break non-webOS builds (including CI),
-// so all calls go through a stub that reports unavailability until the real
-// library is linked on-device.
+// StarfishMediaAPIs functions are resolved at runtime with dlopen.
+// The library only exists on webOS TVs; resolving at runtime keeps the
+// binary linkable (and runnable) on any Linux, falling back gracefully.
+type CreateFn = unsafe extern "C" fn(*const std::os::raw::c_char) -> StarfishPlayer;
+type DestroyFn = unsafe extern "C" fn(StarfishPlayer);
+type SetDataSourceFn = unsafe extern "C" fn(StarfishPlayer, *const std::os::raw::c_char) -> i32;
+type PrepareAsyncFn = unsafe extern "C" fn(StarfishPlayer) -> i32;
+type StartFn = unsafe extern "C" fn(StarfishPlayer) -> i32;
+type PauseFn = unsafe extern "C" fn(StarfishPlayer) -> i32;
+type StopFn = unsafe extern "C" fn(StarfishPlayer) -> i32;
+type SeekToFn = unsafe extern "C" fn(StarfishPlayer, i64) -> i32;
+type GetCurrentPositionFn = unsafe extern "C" fn(StarfishPlayer) -> i64;
+type GetDurationFn = unsafe extern "C" fn(StarfishPlayer) -> i64;
+type SetVolumeFn = unsafe extern "C" fn(StarfishPlayer, f32) -> i32;
+type SetCallbackFn = unsafe extern "C" fn(StarfishPlayer, extern "C" fn(i32, *mut std::ffi::c_void), *mut std::ffi::c_void);
+
+struct StarfishApi {
+    _handle: StarfishHandle,
+    create: CreateFn,
+    destroy: DestroyFn,
+    set_data_source: SetDataSourceFn,
+    prepare_async: PrepareAsyncFn,
+    start: StartFn,
+    pause: PauseFn,
+    stop: StopFn,
+    seek_to: SeekToFn,
+    get_current_position: GetCurrentPositionFn,
+    get_duration: GetDurationFn,
+    set_volume: SetVolumeFn,
+    set_callback: SetCallbackFn,
+}
+
+struct StarfishHandle(*mut std::ffi::c_void);
+impl Drop for StarfishHandle {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { dlclose(self.0); }
+        }
+    }
+}
+
 unsafe extern "C" {
-    fn StarfishMediaPlayer_Create(mime_type: *const std::os::raw::c_char) -> StarfishPlayer;
-    fn StarfishMediaPlayer_Destroy(player: StarfishPlayer);
-    fn StarfishMediaPlayer_SetDataSource(player: StarfishPlayer, url: *const std::os::raw::c_char) -> i32;
-    fn StarfishMediaPlayer_PrepareAsync(player: StarfishPlayer) -> i32;
-    fn StarfishMediaPlayer_Start(player: StarfishPlayer) -> i32;
-    fn StarfishMediaPlayer_Pause(player: StarfishPlayer) -> i32;
-    fn StarfishMediaPlayer_Stop(player: StarfishPlayer) -> i32;
-    fn StarfishMediaPlayer_SeekTo(player: StarfishPlayer, msec: i64) -> i32;
-    fn StarfishMediaPlayer_GetCurrentPosition(player: StarfishPlayer) -> i64;
-    fn StarfishMediaPlayer_GetDuration(player: StarfishPlayer) -> i64;
-    fn StarfishMediaPlayer_SetVolume(player: StarfishPlayer, volume: f32) -> i32;
-    fn StarfishMediaPlayer_SetAudioStreamType(player: StarfishPlayer, stream_type: i32) -> i32;
-    fn StarfishMediaPlayer_SetVideoSurface(player: StarfishPlayer, egl_surface: *mut std::ffi::c_void) -> i32;
-    fn StarfishMediaPlayer_SetCallback(
-        player: StarfishPlayer,
-        callback: extern "C" fn(i32, *mut std::ffi::c_void),
-        user_data: *mut std::ffi::c_void,
-    );
+    fn dlopen(filename: *const std::os::raw::c_char, flags: i32) -> *mut std::ffi::c_void;
+    fn dlsym(handle: *mut std::ffi::c_void, symbol: *const std::os::raw::c_char) -> *mut std::ffi::c_void;
+    fn dlclose(handle: *mut std::ffi::c_void) -> i32;
+}
+
+impl StarfishApi {
+    fn load() -> Option<Self> {
+        unsafe {
+            // Candidates: real webOS TV library name and common alternates
+            const LIBS: &[&str] = &["libstarfish-media.so", "libStarfishMediaAPIs.so", "libstarfish.so"];
+            let flags = 2; // RTLD_NOW
+            let mut handle = std::ptr::null_mut();
+            for lib in LIBS {
+                let cstr = std::ffi::CString::new(*lib).ok()?;
+                handle = dlopen(cstr.as_ptr(), flags);
+                if !handle.is_null() {
+                    info!("Loaded Starfish library: {}", lib);
+                    break;
+                }
+            }
+            if handle.is_null() {
+                debug!("StarfishMediaAPIs library not found, software fallback active");
+                return None;
+            }
+            macro_rules! sym {
+                ($name:literal, $ty:ty) => {
+                    match std::ffi::CString::new($name) {
+                        Ok(c) => {
+                            let ptr = dlsym(handle, c.as_ptr());
+                            if ptr.is_null() { return None; }
+                            std::mem::transmute::<*mut std::ffi::c_void, $ty>(ptr)
+                        }
+                        Err(_) => return None,
+                    }
+                };
+            }
+            Some(Self {
+                _handle: StarfishHandle(handle),
+                create: sym!("StarfishMediaPlayer_Create", CreateFn),
+                destroy: sym!("StarfishMediaPlayer_Destroy", DestroyFn),
+                set_data_source: sym!("StarfishMediaPlayer_SetDataSource", SetDataSourceFn),
+                prepare_async: sym!("StarfishMediaPlayer_PrepareAsync", PrepareAsyncFn),
+                start: sym!("StarfishMediaPlayer_Start", StartFn),
+                pause: sym!("StarfishMediaPlayer_Pause", PauseFn),
+                stop: sym!("StarfishMediaPlayer_Stop", StopFn),
+                seek_to: sym!("StarfishMediaPlayer_SeekTo", SeekToFn),
+                get_current_position: sym!("StarfishMediaPlayer_GetCurrentPosition", GetCurrentPositionFn),
+                get_duration: sym!("StarfishMediaPlayer_GetDuration", GetDurationFn),
+                set_volume: sym!("StarfishMediaPlayer_SetVolume", SetVolumeFn),
+                set_callback: sym!("StarfishMediaPlayer_SetCallback", SetCallbackFn),
+            })
+        }
+    }
 }
 
 // Software fallback player using SDL2_mixer or similar
@@ -85,25 +159,20 @@ impl Player {
     pub fn new() -> Result<Self> {
         info!("Initializing player");
 
-        // Try to create StarfishMediaAPIs player for hardware decoding
-        let starfish_player = unsafe {
+        // Resolve StarfishMediaAPIs at runtime; fall back to software player if absent
+        let starfish_api = StarfishApi::load();
+        let starfish_player = starfish_api.as_ref().and_then(|api| unsafe {
             let mime = std::ffi::CString::new("audio/mp4").unwrap();
-            let player = StarfishMediaPlayer_Create(mime.as_ptr());
+            let player = (api.create)(mime.as_ptr());
             if player.is_null() {
                 warn!("StarfishMediaAPIs not available, will use software fallback");
                 None
             } else {
                 info!("StarfishMediaAPIs player created successfully");
+                (api.set_callback)(player, starfish_callback, std::ptr::null_mut());
                 Some(player)
             }
-        };
-
-        // Set up callback for Starfish events
-        if let Some(player) = starfish_player {
-            unsafe {
-                StarfishMediaPlayer_SetCallback(player, starfish_callback, std::ptr::null_mut());
-            }
-        }
+        });
 
         let inner = Arc::new(RwLock::new(PlayerInner {
             current_track: None,
@@ -122,6 +191,7 @@ impl Player {
 
         Ok(Self {
             inner,
+            starfish_api,
             starfish_player,
             software_player: None,
         })
@@ -141,14 +211,14 @@ impl Player {
         self.stop_internal()?;
 
         // Set data source on Starfish player
-        if let Some(player) = self.starfish_player {
+        if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
             let url = std::ffi::CString::new(track.stream_url.clone())?;
             unsafe {
-                let result = StarfishMediaPlayer_SetDataSource(player, url.as_ptr());
+                let result = (api.set_data_source)(player, url.as_ptr());
                 if result != 0 {
                     error!("Failed to set data source: {}", result);
                 } else {
-                    StarfishMediaPlayer_PrepareAsync(player);
+                    (api.prepare_async)(player);
                 }
             }
         } else {
@@ -167,9 +237,9 @@ impl Player {
     }
 
     fn stop_internal(&mut self) -> Result<()> {
-        if let Some(player) = self.starfish_player {
+        if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
             unsafe {
-                StarfishMediaPlayer_Stop(player);
+                (api.stop)(player);
             }
         }
         self.software_player = None;
@@ -181,10 +251,10 @@ impl Player {
         if !inner.playing {
             inner.playing = true;
 
-            if let Some(player) = self.starfish_player {
+            if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
                 unsafe {
-                    StarfishMediaPlayer_Start(player);
-                    StarfishMediaPlayer_SetVolume(player, inner.volume);
+                    (api.start)(player);
+                    (api.set_volume)(player, inner.volume);
                 }
             } else if let Some(_sw) = &self.software_player {
                 // Start software playback
@@ -198,9 +268,9 @@ impl Player {
         if inner.playing {
             inner.playing = false;
 
-            if let Some(player) = self.starfish_player {
+            if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
                 unsafe {
-                    StarfishMediaPlayer_Pause(player);
+                    (api.pause)(player);
                 }
             }
         }
@@ -221,9 +291,9 @@ impl Player {
         let new_pos = inner.position + Duration::from_secs_f32(seconds);
         inner.position = new_pos.max(Duration::ZERO).min(inner.duration);
 
-        if let Some(player) = self.starfish_player {
+        if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
             unsafe {
-                StarfishMediaPlayer_SeekTo(player, inner.position.as_millis() as i64);
+                (api.seek_to)(player, inner.position.as_millis() as i64);
             }
         }
         Ok(())
@@ -233,9 +303,9 @@ impl Player {
         let mut inner = self.inner.write();
         inner.position = position.min(inner.duration);
 
-        if let Some(player) = self.starfish_player {
+        if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
             unsafe {
-                StarfishMediaPlayer_SeekTo(player, inner.position.as_millis() as i64);
+                (api.seek_to)(player, inner.position.as_millis() as i64);
             }
         }
         Ok(())
@@ -244,9 +314,9 @@ impl Player {
     pub fn volume_up(&mut self) {
         let mut inner = self.inner.write();
         inner.volume = (inner.volume + 0.05).min(1.0);
-        if let Some(player) = self.starfish_player {
+        if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
             unsafe {
-                StarfishMediaPlayer_SetVolume(player, inner.volume);
+                (api.set_volume)(player, inner.volume);
             }
         }
     }
@@ -254,9 +324,9 @@ impl Player {
     pub fn volume_down(&mut self) {
         let mut inner = self.inner.write();
         inner.volume = (inner.volume - 0.05).max(0.0);
-        if let Some(player) = self.starfish_player {
+        if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
             unsafe {
-                StarfishMediaPlayer_SetVolume(player, inner.volume);
+                (api.set_volume)(player, inner.volume);
             }
         }
     }
@@ -265,9 +335,9 @@ impl Player {
         let mut inner = self.inner.write();
         inner.muted = !inner.muted;
         let vol = if inner.muted { 0.0 } else { inner.volume };
-        if let Some(player) = self.starfish_player {
+        if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
             unsafe {
-                StarfishMediaPlayer_SetVolume(player, vol);
+                (api.set_volume)(player, vol);
             }
         }
     }
@@ -435,13 +505,13 @@ impl Player {
 
         if inner.playing {
             // Update position from hardware player
-            if let Some(player) = self.starfish_player {
-                let pos_ms = unsafe { StarfishMediaPlayer_GetCurrentPosition(player) };
+            if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
+                let pos_ms = unsafe { (api.get_current_position)(player) };
                 if pos_ms > 0 {
                     inner.position = Duration::from_millis(pos_ms as u64);
                 }
 
-                let dur_ms = unsafe { StarfishMediaPlayer_GetDuration(player) };
+                let dur_ms = unsafe { (api.get_duration)(player) };
                 if dur_ms > 0 && inner.duration.as_millis() == 0 {
                     inner.duration = Duration::from_millis(dur_ms as u64);
                 }
@@ -527,10 +597,10 @@ extern "C" fn starfish_callback(event: i32, _user_data: *mut std::ffi::c_void) {
 
 impl Drop for Player {
     fn drop(&mut self) {
-        if let Some(player) = self.starfish_player {
+        if let (Some(api), Some(player)) = (self.starfish_api.as_ref(), self.starfish_player) {
             unsafe {
-                StarfishMediaPlayer_Stop(player);
-                StarfishMediaPlayer_Destroy(player);
+                (api.stop)(player);
+                (api.destroy)(player);
             }
         }
     }

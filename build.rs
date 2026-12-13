@@ -44,6 +44,7 @@ fn main() {
 
     // Set up link arguments for webOS
     if target.contains("linux") {
+        println!("cargo:rustc-link-lib=dylib=dl");
         println!("cargo:rustc-link-arg=-Wl,--as-needed");
         println!("cargo:rustc-link-arg=-Wl,-z,relro");
         println!("cargo:rustc-link-arg=-Wl,-z,now");
